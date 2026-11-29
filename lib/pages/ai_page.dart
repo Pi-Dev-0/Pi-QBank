@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:image_picker/image_picker.dart';
@@ -31,6 +32,20 @@ class _AIPageState extends State<AIPage>
   final List<ChatMessage> _messages = [];
   bool _isLoading = false;
   late FlutterTts flutterTts;
+
+  /// Whether text-to-speech can actually be used on this platform.
+  ///
+  /// flutter_tts has no Linux implementation, so calling it there throws
+  /// `MissingPluginException`. The rest of the page still works; the speak
+  /// button is simply not offered.
+  bool _ttsAvailable = false;
+
+  bool get _ttsSupported =>
+      Platform.isAndroid ||
+      Platform.isIOS ||
+      Platform.isMacOS ||
+      Platform.isWindows;
+
   XFile? _selectedImage; // New state variable for selected image
   int? _speakingMessageIndex; // To track which message is speaking
   late AnimationController _animationController;
@@ -66,7 +81,9 @@ class _AIPageState extends State<AIPage>
     _startNewChatOnLaunch(); // Start a new blank chat and load history in background
     flutterTts = FlutterTts();
     _loadPersonalToneSettings().then((_) {
-      _initTts(); // Initialize TTS after tone settings are loaded
+      if (mounted) {
+        _initTts(); // Initialize TTS after tone settings are loaded
+      }
     });
     _fetchModels(); // Fetch available AI models from App Script
 
@@ -91,22 +108,37 @@ class _AIPageState extends State<AIPage>
     ).animate(_animationController);
   }
 
-  void _initTts() async {
-    // Set default language based on _toneLanguage, or fallback to English
-    String languageCode =
-        _toneLanguage.isNotEmpty ? _getLanguageCode(_toneLanguage) : "en-US";
-    bool isLanguageAvailable =
-        await flutterTts.isLanguageAvailable(languageCode);
-
-    if (isLanguageAvailable) {
-      await flutterTts.setLanguage(languageCode);
-    } else {
-      await flutterTts.setLanguage("en-US"); // Fallback to English
+  Future<void> _initTts() async {
+    if (!_ttsSupported) {
+      _ttsAvailable = false;
+      return;
     }
 
-    await flutterTts.setSpeechRate(0.5); // Set speech rate
-    await flutterTts.setVolume(1.0); // Set volume
-    await flutterTts.setPitch(1.0); // Set pitch
+    try {
+      // Set default language based on _toneLanguage, or fallback to English
+      String languageCode =
+          _toneLanguage.isNotEmpty ? _getLanguageCode(_toneLanguage) : "en-US";
+      bool isLanguageAvailable =
+          await flutterTts.isLanguageAvailable(languageCode);
+
+      if (isLanguageAvailable) {
+        await flutterTts.setLanguage(languageCode);
+      } else {
+        await flutterTts.setLanguage("en-US"); // Fallback to English
+      }
+
+      await flutterTts.setSpeechRate(0.5); // Set speech rate
+      await flutterTts.setVolume(1.0); // Set volume
+      await flutterTts.setPitch(1.0); // Set pitch
+      if (mounted) {
+        setState(() => _ttsAvailable = true);
+      }
+    } catch (e) {
+      // A missing platform implementation, an engine with no voices, or a
+      // language query the plugin cannot answer must not take the page down.
+      debugPrint('TTS is unavailable: $e');
+      _ttsAvailable = false;
+    }
   }
 
   String _getLanguageCode(String languageName) {
@@ -122,22 +154,30 @@ class _AIPageState extends State<AIPage>
   }
 
   Future _speak(String text) async {
-    // No need to call _stop() here, it's handled by the button logic
-    if (text.isNotEmpty) {
-      await flutterTts.speak(text);
-    }
-    flutterTts.setCompletionHandler(() {
-      if (mounted) {
-        // Add mounted check
-        setState(() {
-          _speakingMessageIndex = null;
-        });
+    if (!_ttsAvailable) return;
+    try {
+      // No need to call _stop() here, it's handled by the button logic
+      if (text.isNotEmpty) {
+        await flutterTts.speak(text);
       }
-    });
+      flutterTts.setCompletionHandler(() {
+        if (mounted) {
+          // Add mounted check
+          setState(() {
+            _speakingMessageIndex = null;
+          });
+        }
+      });
+    } catch (e) {
+      debugPrint('TTS speak failed: $e');
+      if (mounted) {
+        setState(() => _speakingMessageIndex = null);
+      }
+    }
   }
 
   Future _stop() async {
-    await flutterTts.stop();
+    await _stopTts();
     if (mounted) {
       // Add mounted check
       setState(() {
@@ -146,8 +186,19 @@ class _AIPageState extends State<AIPage>
     }
   }
 
+  /// Stops the engine without touching widget state, so [dispose] can call it.
+  Future<void> _stopTts() async {
+    if (!_ttsAvailable) return;
+    try {
+      await flutterTts.stop();
+    } catch (e) {
+      debugPrint('TTS stop failed: $e');
+    }
+  }
+
   Future<void> _loadChatHistory() async {
     _chatHistory = await _chatHistoryService.loadChatHistory();
+    if (!mounted) return;
     setState(() {
       _isHistoryLoaded = true; // Set flag to true once history is loaded
     });
@@ -186,6 +237,7 @@ class _AIPageState extends State<AIPage>
         // Save as a new chat
         final newChatIndex =
             await _chatHistoryService.saveChat(chatMessageModels);
+        if (!mounted) return;
         setState(() {
           _currentChatIndex =
               newChatIndex; // Set the current chat index to the newly saved chat
@@ -197,6 +249,7 @@ class _AIPageState extends State<AIPage>
 
   void _startNewChat() async {
     await _saveCurrentChat(); // Save the current chat before starting a new one
+    if (!mounted) return;
     setState(() {
       _messages.clear();
       _selectedImage = null;
@@ -210,6 +263,7 @@ class _AIPageState extends State<AIPage>
 
   void _viewChatHistory(int index) async {
     await _saveCurrentChat(); // Save current chat before viewing history
+    if (!mounted) return;
     setState(() {
       _currentChatIndex = index; // Set the current chat index
       _messages.clear();
@@ -230,6 +284,7 @@ class _AIPageState extends State<AIPage>
 
   Future<void> _loadPersonalToneSettings() async {
     final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
     setState(() {
       _toneName = prefs.getString('tone_name') ?? '';
       _toneGender = prefs.getString('tone_gender') ?? '';
@@ -326,7 +381,8 @@ class _AIPageState extends State<AIPage>
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                   child: Row(
                     children: [
                       Icon(Icons.model_training,
@@ -346,7 +402,8 @@ class _AIPageState extends State<AIPage>
                         icon: const Icon(Icons.refresh),
                         onPressed: () async {
                           setState(() => _modelsLoading = true);
-                          final models = await AIModelsService.fetchModels(forceRefresh: true);
+                          final models = await AIModelsService.fetchModels(
+                              forceRefresh: true);
                           if (!mounted) return;
                           setState(() {
                             _availableModels = models;
@@ -367,7 +424,8 @@ class _AIPageState extends State<AIPage>
                     child: ListView.builder(
                       controller: scrollCtrl,
                       shrinkWrap: true,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 8),
                       itemCount: availableModels.length,
                       itemBuilder: (_, i) {
                         final model = availableModels[i];
@@ -377,7 +435,9 @@ class _AIPageState extends State<AIPage>
                           elevation: isSelected ? 2 : 0,
                           color: isSelected
                               ? Theme.of(ctx).colorScheme.primaryContainer
-                              : Theme.of(ctx).colorScheme.surfaceContainerHighest,
+                              : Theme.of(ctx)
+                                  .colorScheme
+                                  .surfaceContainerHighest,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
                             side: isSelected
@@ -411,7 +471,8 @@ class _AIPageState extends State<AIPage>
                             ),
                             title: Text(
                               model.displayName,
-                              style: const TextStyle(fontWeight: FontWeight.w600),
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600),
                             ),
                             subtitle: Text(
                               model.description,
@@ -419,7 +480,8 @@ class _AIPageState extends State<AIPage>
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 12,
-                                color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                                color:
+                                    Theme.of(ctx).colorScheme.onSurfaceVariant,
                               ),
                             ),
                             trailing: isSelected
@@ -453,6 +515,37 @@ class _AIPageState extends State<AIPage>
     }
   }
 
+  static const Map<String, String> _defaultBaseUrls = {
+    'google': 'https://generativelanguage.googleapis.com/v1beta',
+    'openrouter': 'https://openrouter.ai/api/v1/chat/completions',
+    'openai': 'https://api.openai.com/v1/chat/completions',
+  };
+
+  String _baseUrlFor(String provider) {
+    final cached = AIModelsService.getBaseUrlSync(provider).trim();
+    if (cached.isNotEmpty) return cached;
+    if (provider == _provider && _baseUrl.trim().isNotEmpty) {
+      return _baseUrl.trim();
+    }
+    return _defaultBaseUrls[provider] ?? '';
+  }
+
+  /// Remembers the model that actually answered, so the next request starts
+  /// with the working provider instead of retrying a broken primary model.
+  void _rememberUsedModel(String? model, String? provider) {
+    if (model == null) return;
+    if (_selectedImage != null) {
+      _imageModel = model;
+    } else {
+      _textModel = model;
+    }
+    if (provider == null) return;
+    _provider = provider;
+    final cached = AIModelsService.getBaseUrlSync(provider).trim();
+    _baseUrl =
+        cached.isNotEmpty ? cached : (_defaultBaseUrls[provider] ?? _baseUrl);
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this); // Remove observer
@@ -460,7 +553,7 @@ class _AIPageState extends State<AIPage>
     _focusNode.dispose(); // Then dispose
     _scrollController.dispose();
     _controller.dispose();
-    _stop(); // Stop TTS when disposing
+    _stopTts(); // Stop TTS when disposing
     _animationController.dispose(); // Dispose the animation controller
     super.dispose();
   }
@@ -522,61 +615,113 @@ class _AIPageState extends State<AIPage>
     _scrollToBottom();
 
     try {
-      String primaryModel = _selectedImage != null ? _imageModel : _textModel;
+      final bool wantsImage = _selectedImage != null;
+      final String primaryId = wantsImage ? _imageModel : _textModel;
+      final String primaryType = wantsImage ? 'image' : 'text';
 
-      // Build fallback model list from available models (no hardcoding)
-      List<String> modelsToTry = [primaryModel];
-      final fallbackModels = _availableModels
-          .where((m) => m.id != primaryModel)
-          .map((m) => m.id)
-          .toList();
-      modelsToTry.addAll(fallbackModels);
-      // Remove duplicates
-      modelsToTry = modelsToTry.toSet().toList();
+      // The selected row may not be in the fetched list (a custom model, or a
+      // list that failed to load). Keep it as the first candidate anyway, then
+      // add the other models of the same kind. Text chat must not fall back to
+      // an image model, and vice versa.
+      final primary = _availableModels.firstWhere(
+        (m) => m.id == primaryId,
+        orElse: () => AIModel(
+          id: primaryId,
+          provider: _provider,
+          type: primaryType,
+          displayName: primaryId,
+          description: '',
+        ),
+      );
+      final candidates = <AIModel>[];
+      final seenModels = <String>{};
+      void addCandidate(AIModel model) {
+        if (model.id.trim().isEmpty) return;
+        if (seenModels.add(model.id)) candidates.add(model);
+      }
 
-      final String apiKey = await getEffectiveApiKey(_provider);
+      addCandidate(primary);
+      for (final model in _availableModels) {
+        if (model.type == primaryType) addCandidate(model);
+      }
+      if (candidates.isEmpty) {
+        throw Exception(
+            'No AI model is configured. Open AI Model Settings and choose a model.');
+      }
 
       http.Response? finalResponse;
       String? usedModel;
+      String? usedProvider;
+      var sawMissingKey = false;
+      var sawAuthFailure = false;
+      var sawRateLimit = false;
+      var sawTimeout = false;
 
-      for (var model in modelsToTry) {
+      for (final candidate in candidates) {
+        final model = candidate.id;
+        final provider = candidate.provider;
         try {
-          debugPrint('Trying model: $model');
-          String cleanUrl = _baseUrl.trim();
+          debugPrint('Trying model: $model ($provider)');
+          final apiKey = await getEffectiveApiKey(provider);
+          if (apiKey.isEmpty) {
+            sawMissingKey = true;
+            debugPrint('No API key configured for $provider');
+            continue;
+          }
+
+          final baseUrl = _baseUrlFor(provider);
+          if (baseUrl.isEmpty) {
+            debugPrint('No base URL configured for $provider');
+            continue;
+          }
+
+          String cleanUrl = baseUrl;
           if (cleanUrl.endsWith('/')) {
             cleanUrl = cleanUrl.substring(0, cleanUrl.length - 1);
           }
-          
-          final bool isGoogle = _provider == 'google';
-          final url = isGoogle 
+
+          final bool isGoogle = provider == 'google';
+          final url = isGoogle
               ? Uri.parse('$cleanUrl/models/$model:generateContent?key=$apiKey')
-              : (cleanUrl.endsWith('/chat/completions') 
-                  ? Uri.parse(cleanUrl) 
+              : (cleanUrl.endsWith('/chat/completions')
+                  ? Uri.parse(cleanUrl)
                   : Uri.parse('$cleanUrl/chat/completions'));
 
           Map<String, String> headers = {'Content-Type': 'application/json'};
           if (!isGoogle) {
             headers['Authorization'] = 'Bearer $apiKey';
-            if (_provider == 'openrouter') {
-              headers['HTTP-Referer'] = 'https://github.com/rashidsahriar/Pi-QBank';
+            if (provider == 'openrouter') {
+              headers['HTTP-Referer'] =
+                  'https://github.com/rashidsahriar/Pi-QBank';
               headers['X-Title'] = 'Pi-QBank';
             }
           }
 
           dynamic body;
-          
+
           if (isGoogle) {
             List<Map<String, dynamic>> contents = [];
             String personaPrompt = "You are a real human being.";
-            if (_toneName.isNotEmpty) personaPrompt += " Your name is $_toneName.";
-            if (_toneGender.isNotEmpty) personaPrompt += " You identify as $_toneGender.";
-            if (_toneRelationship.isNotEmpty) personaPrompt += " Your role is $_toneRelationship.";
-            if (_toneLanguage.isNotEmpty) personaPrompt += " Always respond strictly in $_toneLanguage.";
-            if (_tonePurpose.isNotEmpty) personaPrompt += " Your main purpose is $_tonePurpose.";
+            if (_toneName.isNotEmpty) {
+              personaPrompt += " Your name is $_toneName.";
+            }
+            if (_toneGender.isNotEmpty) {
+              personaPrompt += " You identify as $_toneGender.";
+            }
+            if (_toneRelationship.isNotEmpty) {
+              personaPrompt += " Your role is $_toneRelationship.";
+            }
+            if (_toneLanguage.isNotEmpty) {
+              personaPrompt += " Always respond strictly in $_toneLanguage.";
+            }
+            if (_tonePurpose.isNotEmpty) {
+              personaPrompt += " Your main purpose is $_tonePurpose.";
+            }
             if (_customTraits.isNotEmpty) {
               personaPrompt += " Additionally, consider these traits:";
               for (var trait in _customTraits) {
-                if (trait['trait']?.isNotEmpty == true && trait['value']?.isNotEmpty == true) {
+                if (trait['trait']?.isNotEmpty == true &&
+                    trait['value']?.isNotEmpty == true) {
                   personaPrompt += " ${trait['trait']}: ${trait['value']}.";
                 }
               }
@@ -584,11 +729,15 @@ class _AIPageState extends State<AIPage>
 
             contents.add({
               "role": "user",
-              "parts": [{"text": personaPrompt}]
+              "parts": [
+                {"text": personaPrompt}
+              ]
             });
             contents.add({
               "role": "model",
-              "parts": [{"text": "Understood. I will help you."}]
+              "parts": [
+                {"text": "Understood. I will help you."}
+              ]
             });
 
             for (var msg in _messages) {
@@ -605,30 +754,45 @@ class _AIPageState extends State<AIPage>
                 final bytes = await File(msg.imagePath!).readAsBytes();
                 final base64Image = base64Encode(bytes);
                 msgParts.add({
-                  "inline_data": {"mime_type": "image/jpeg", "data": base64Image}
+                  "inline_data": {
+                    "mime_type": "image/jpeg",
+                    "data": base64Image
+                  }
                 });
               }
-              contents.add({"role": msg.isUser ? "user" : "model", "parts": msgParts});
+              contents.add(
+                  {"role": msg.isUser ? "user" : "model", "parts": msgParts});
             }
             body = {"contents": contents};
           } else {
             // OpenAI / OpenRouter format
             List<Map<String, dynamic>> messages = [];
             String systemPrompt = "You are a real human being.";
-            if (_toneName.isNotEmpty) systemPrompt += " Your name is $_toneName.";
-            if (_toneGender.isNotEmpty) systemPrompt += " You identify as $_toneGender.";
-            if (_toneRelationship.isNotEmpty) systemPrompt += " Your role is $_toneRelationship.";
-            if (_toneLanguage.isNotEmpty) systemPrompt += " Always respond strictly in $_toneLanguage.";
-            if (_tonePurpose.isNotEmpty) systemPrompt += " Your main purpose is $_tonePurpose.";
+            if (_toneName.isNotEmpty) {
+              systemPrompt += " Your name is $_toneName.";
+            }
+            if (_toneGender.isNotEmpty) {
+              systemPrompt += " You identify as $_toneGender.";
+            }
+            if (_toneRelationship.isNotEmpty) {
+              systemPrompt += " Your role is $_toneRelationship.";
+            }
+            if (_toneLanguage.isNotEmpty) {
+              systemPrompt += " Always respond strictly in $_toneLanguage.";
+            }
+            if (_tonePurpose.isNotEmpty) {
+              systemPrompt += " Your main purpose is $_tonePurpose.";
+            }
             if (_customTraits.isNotEmpty) {
               systemPrompt += " Additionally, consider these traits:";
               for (var trait in _customTraits) {
-                if (trait['trait']?.isNotEmpty == true && trait['value']?.isNotEmpty == true) {
+                if (trait['trait']?.isNotEmpty == true &&
+                    trait['value']?.isNotEmpty == true) {
                   systemPrompt += " ${trait['trait']}: ${trait['value']}.";
                 }
               }
             }
-            
+
             messages.add({"role": "system", "content": systemPrompt});
 
             for (var msg in _messages) {
@@ -660,21 +824,33 @@ class _AIPageState extends State<AIPage>
             body = {"model": model, "messages": messages};
           }
 
-          final response = await http.post(
-            url,
-            headers: headers,
-            body: json.encode(body),
-          );
+          final response = await http
+              .post(
+                url,
+                headers: headers,
+                body: json.encode(body),
+              )
+              .timeout(const Duration(seconds: 60));
 
           if (response.statusCode == 200) {
             finalResponse = response;
             usedModel = model;
+            usedProvider = provider;
             break; // Success! Stop trying.
           } else {
-            debugPrint('Model $model failed with ${response.statusCode}');
+            if (response.statusCode == 401 || response.statusCode == 403) {
+              sawAuthFailure = true;
+            } else if (response.statusCode == 429) {
+              sawRateLimit = true;
+            }
+            debugPrint(
+                'Model $model ($provider) failed with ${response.statusCode}');
           }
+        } on TimeoutException {
+          sawTimeout = true;
+          debugPrint('Model $model ($provider) timed out');
         } catch (e) {
-          debugPrint('Model $model threw exception: $e');
+          debugPrint('Model $model ($provider) threw exception: $e');
         }
       }
 
@@ -693,17 +869,11 @@ class _AIPageState extends State<AIPage>
                 onSpeak: (text) => _speak(text),
                 onStop: _stop,
                 isSpeaking: false));
-            if (usedModel != null) {
-              if (_selectedImage != null) {
-                _imageModel = usedModel;
-              } else {
-                _textModel = usedModel;
-              }
-            }
+            _rememberUsedModel(usedModel, usedProvider);
           });
           await _saveCurrentChat();
-        } else if (jsonResponse['choices'] != null && 
-                  jsonResponse['choices'].isNotEmpty) {
+        } else if (jsonResponse['choices'] != null &&
+            jsonResponse['choices'].isNotEmpty) {
           // Response from OpenAI / OpenRouter
           final reply = jsonResponse['choices'][0]['message']['content'];
           if (!mounted) return;
@@ -714,13 +884,7 @@ class _AIPageState extends State<AIPage>
                 onSpeak: (text) => _speak(text),
                 onStop: _stop,
                 isSpeaking: false));
-            if (usedModel != null) {
-              if (_selectedImage != null) {
-                _imageModel = usedModel;
-              } else {
-                _textModel = usedModel;
-              }
-            }
+            _rememberUsedModel(usedModel, usedProvider);
           });
           await _saveCurrentChat();
         } else {
@@ -728,24 +892,48 @@ class _AIPageState extends State<AIPage>
         }
       } else {
         // If we get here, all models failed.
-        // Try to provide a helpful error from the last attempt if possible
-        if (finalResponse != null && finalResponse.statusCode == 429) {
+        if (sawAuthFailure) {
+          throw Exception(
+              'API key is invalid or expired. Open AI Model Settings and update your API key.');
+        }
+        if (sawRateLimit) {
           throw Exception(
               'All models are busy (Quota Exceeded). Please try again later.');
+        }
+        if (sawTimeout) {
+          throw Exception(
+              'The AI model took too long to respond. Please try again or switch models.');
+        }
+        if (sawMissingKey) {
+          throw Exception(
+              'No API key is configured. Open AI Model Settings and add your API key.');
         }
         throw Exception(
             'Failed to get a response from any model. Please check your connection or API key.');
       }
     } catch (e) {
       if (!mounted) return;
+      final rawError = e.toString();
+      final errorText = rawError.contains('Exception:')
+          ? rawError.replaceAll('Exception: ', '')
+          : 'Something went wrong! $e';
       setState(() {
-        _messages.add(ChatMessage(
-            text: e.toString().contains('Exception:')
-                ? e.toString().replaceAll('Exception: ', '')
-                : 'Something went wrong! $e',
-            isUser: false,
-            isError: true));
+        _messages
+            .add(ChatMessage(text: errorText, isUser: false, isError: true));
       });
+      if (errorText.contains('API key')) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('The AI provider rejected the API key.'),
+            action: SnackBarAction(
+              label: 'Update',
+              onPressed: () {
+                if (mounted) showApiKeyDialog(context);
+              },
+            ),
+          ),
+        );
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -798,7 +986,9 @@ class _AIPageState extends State<AIPage>
                     builder: (context) => const PersonalToneSettingPage()),
               ).then((_) async {
                 await _loadPersonalToneSettings(); // Reload settings when returning from the settings page
-                _initTts(); // Re-initialize TTS with new settings
+                if (mounted) {
+                  _initTts(); // Re-initialize TTS with new settings
+                }
               });
             },
           ),
@@ -870,6 +1060,7 @@ class _AIPageState extends State<AIPage>
                             generatedImageUrls: message.generatedImageUrls,
                             base64Image: message.base64Image,
                             showLoader: message.showLoader,
+                            canSpeak: _ttsAvailable,
                             onSpeak: (text) async {
                               if (_speakingMessageIndex == index) {
                                 // If this message is already speaking, stop it
@@ -1064,6 +1255,7 @@ class ChatMessage extends StatelessWidget {
   final bool isSpeaking;
   final String? userImageBase64; // New field for user's base64 image
   final bool isError; // New field for error messages
+  final bool canSpeak;
 
   const ChatMessage({
     super.key,
@@ -1078,6 +1270,7 @@ class ChatMessage extends StatelessWidget {
     this.isSpeaking = false,
     this.userImageBase64, // Initialize new field
     this.isError = false, // Initialize new field
+    this.canSpeak = true,
   });
 
   List<TextSpan> _formatText(String text, BuildContext context) {
@@ -1354,7 +1547,7 @@ class ChatMessage extends StatelessWidget {
                             )),
                         onTap: () {},
                       ),
-                if (!isUser && !showLoader && text.isNotEmpty)
+                if (!isUser && !showLoader && text.isNotEmpty && canSpeak)
                   Align(
                     alignment: Alignment.bottomRight,
                     child: IconButton(

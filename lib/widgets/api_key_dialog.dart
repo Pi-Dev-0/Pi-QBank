@@ -17,11 +17,17 @@ Future<String?> getApiKey() async {
   return prefs.getString(_apiKeyPrefKey);
 }
 
-/// Returns the effective API key for the given provider: user's own key
-/// takes priority, otherwise falls back to the shared key from the Sheet.
+/// Returns the effective API key for the given provider: the user's own key
+/// takes priority for Google, otherwise it falls back to the shared key from
+/// the Sheet.
+///
+/// The dialog stores a single Gemini key, so that key must not be sent to
+/// unrelated providers such as OpenRouter or OpenAI.
 Future<String> getEffectiveApiKey(String provider) async {
-  final userKey = await getApiKey();
-  if (userKey != null && userKey.isNotEmpty) return userKey;
+  if (provider == 'google') {
+    final userKey = await getApiKey();
+    if (userKey != null && userKey.isNotEmpty) return userKey;
+  }
   return AIModelsService.getApiKey(provider);
 }
 
@@ -69,7 +75,8 @@ void showApiKeyDialog(BuildContext context) {
                       color: Colors.blue.shade50,
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Icon(Icons.key, color: Colors.blue.shade600, size: 24),
+                    child:
+                        Icon(Icons.key, color: Colors.blue.shade600, size: 24),
                   ),
                   const SizedBox(width: 16),
                   Expanded(
@@ -107,11 +114,12 @@ void showApiKeyDialog(BuildContext context) {
                     ),
                     child: Row(
                       children: [
-                        Icon(Icons.verified_user, size: 16, color: Colors.green.shade700),
+                        Icon(Icons.verified_user,
+                            size: 16, color: Colors.green.shade700),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'Shared app key active — you can use AI without adding your own key',
+                            'Shared app key configured — if it is rejected, add your own key below.',
                             style: TextStyle(
                                 fontSize: 12, color: Colors.green.shade700),
                           ),
@@ -133,8 +141,8 @@ void showApiKeyDialog(BuildContext context) {
                     decoration: InputDecoration(
                       labelText: 'Your Gemini API Key (optional)',
                       hintText: 'Leave empty to use shared app key',
-                      prefixIcon: Icon(Icons.lock_outline,
-                          color: Colors.grey.shade500),
+                      prefixIcon:
+                          Icon(Icons.lock_outline, color: Colors.grey.shade500),
                       suffixIcon: IconButton(
                         icon: Icon(
                           isObscure ? Icons.visibility_off : Icons.visibility,
