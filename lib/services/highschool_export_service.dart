@@ -787,6 +787,14 @@ class HighSchoolExportService {
   /// whatever the paper ends up numbering them: `নিচের তথ্যের আলোকে ({}) নং…`.
   static const String stemNumbersPlaceholder = '{}';
 
+  /// The black square that opens an MCQ's shared উদ্দীপক.
+  ///
+  /// The intro is not a numbered question, so it needs a mark of its own to
+  /// separate it from the question line under it. Every writer prints the same
+  /// square, so the paper looks the same in the browser, Word, plain text and
+  /// Markdown.
+  static const String stemBullet = '■';
+
   /// The `(১২ ও ১৩) নং` reference inside a shared intro.
   ///
   /// The bank's intros are copied verbatim from the board paper they came from,
@@ -1024,9 +1032,8 @@ class HighSchoolExportService {
             // A shared উদ্দীপক is written once, over the first question of the
             // group, in every export format alike.
             if (opensStem) {
-              buffer.writeln(stemWithNumbers(
-                  q.mcqStemText, mcqStemRunNumbers(inSection, j),
-                  bengali: !q.isEnglishQuestion));
+              buffer.writeln(
+                  '$stemBullet ${stemWithNumbers(q.mcqStemText, mcqStemRunNumbers(inSection, j), bengali: !q.isEnglishQuestion)}');
               if (_hasStemImage(q, imageSize)) {
                 buffer.writeln('   [চিত্র: ${_stemImageUrlOf(q)}]');
               }
@@ -1517,7 +1524,7 @@ class HighSchoolExportService {
 
       return '''
     <td class="mcq-col-cell">
-      ${opensStem ? '<div class="mcq-stem">${_htmlText(stemWithNumbers(q.mcqStemText, mcqStemRunNumbers(mcqs, index - 1), bengali: !q.isEnglishQuestion), latex: true)}${_stemImageMarkup(q, bytes: imageBytes, size: imageSize, usePoints: true)}</div>' : ''}
+      ${opensStem ? '<div class="mcq-stem">$stemBullet ${_htmlText(stemWithNumbers(q.mcqStemText, mcqStemRunNumbers(mcqs, index - 1), bengali: !q.isEnglishQuestion), latex: true)}${_stemImageMarkup(q, bytes: imageBytes, size: imageSize, usePoints: true)}</div>' : ''}
       <div class="mcq-question"><b>${q.questionNumber(index)}.</b> ${_htmlText(q.paperQuestionText, latex: true)}</div>
       $questionImageHtml
       <table class="mcq-options-table">${optionsHtml(mcq.options)}</table>
@@ -4777,7 +4784,7 @@ $paperFontBlock    :root {
 ''');
       if (opensStem) {
         buffer.write('''
-          <div class="mcq-stem">${_htmlText(stemWithNumbers(q.mcqStemText, mcqStemRunNumbers(mcqs, i), bengali: !q.isEnglishQuestion), latex: true)}${_stemImageMarkup(q, bytes: imageBytes, size: imageSize, usePoints: false)}</div>
+          <div class="mcq-stem">$stemBullet ${_htmlText(stemWithNumbers(q.mcqStemText, mcqStemRunNumbers(mcqs, i), bengali: !q.isEnglishQuestion), latex: true)}${_stemImageMarkup(q, bytes: imageBytes, size: imageSize, usePoints: false)}</div>
 ''');
       }
       buffer.write('''
@@ -5003,7 +5010,7 @@ $paperFontBlock    :root {
             // The shared intro, once, over the first question of its group.
             if (opensStem) {
               buffer.writeln(
-                  '> ${stemWithNumbers(q.mcqStemText, mcqStemRunNumbers(inSection, j), bengali: !q.isEnglishQuestion)}\n');
+                  '> $stemBullet ${stemWithNumbers(q.mcqStemText, mcqStemRunNumbers(inSection, j), bengali: !q.isEnglishQuestion)}\n');
               if (_hasStemImage(q, imageSize)) {
                 buffer.writeln('![উদ্দীপক চিত্র](${_stemImageUrlOf(q)})\n');
               }

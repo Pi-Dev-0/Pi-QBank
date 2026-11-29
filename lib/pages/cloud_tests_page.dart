@@ -4559,7 +4559,7 @@ class _PreviewSheet extends StatelessWidget {
                 borderRadius: BorderRadius.circular(10),
               ),
               child: mathText(
-                stem,
+                '${HighSchoolExportService.stemBullet} $stem',
                 style: const TextStyle(
                   fontSize: 11.5,
                   color: _C.primaryDeep,

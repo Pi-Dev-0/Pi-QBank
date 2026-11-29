@@ -197,4 +197,26 @@ void main() {
       'Answer (১ ও ২) নং',
     );
   });
+
+  test('a shared intro opens with a square in the text exports', () {
+    final questions = [
+      mcq(
+        id: 'a',
+        subject: 'গণিত',
+        text: 'প্রশ্ন এক',
+        stem: 'নিচের উদ্দীপকটি পড়ে উত্তর দাও।',
+      ),
+      mcq(
+        id: 'b',
+        subject: 'গণিত',
+        text: 'প্রশ্ন দুই',
+        stem: 'নিচের উদ্দীপকটি পড়ে উত্তর দাও।',
+      ),
+    ];
+
+    expect(
+        textOf(questions), contains('${HighSchoolExportService.stemBullet} '));
+    expect(markdownOf(questions),
+        contains('> ${HighSchoolExportService.stemBullet} '));
+  });
 }

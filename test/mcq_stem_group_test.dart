@@ -351,6 +351,21 @@ void main() {
       expect(html, contains('<b>১.</b>'));
     });
 
+    test('the intro opens with a square box', () {
+      final html = htmlOf([mcq(id: 'a', stem: kSharedStem)]);
+      final stem = html
+          .substring(html.indexOf('class="mcq-stem"'))
+          .split('</div>')
+          .first;
+
+      expect(stem, contains(HighSchoolExportService.stemBullet));
+      // The square is the first thing in the intro, before its wording.
+      expect(
+        stem.indexOf(HighSchoolExportService.stemBullet),
+        lessThan(stem.indexOf(kSharedStem)),
+      );
+    });
+
     test('two different intros open two groups', () {
       final html = htmlOf([
         mcq(id: 'a', stem: kSharedStem),

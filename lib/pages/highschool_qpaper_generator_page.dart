@@ -2965,7 +2965,7 @@ class _HighSchoolQPaperGeneratorPageState
         out.addAll([
           if (opens) ...[
             _sheetText(
-              q.mcqStemText,
+              '${HighSchoolExportService.stemBullet} ${q.mcqStemText}',
               style: TextStyle(
                   fontSize: s(12), height: 1.4, fontWeight: FontWeight.w600),
             ),
