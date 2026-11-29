@@ -13,6 +13,11 @@ import 'package:pi_qbank/widgets/api_key_dialog.dart';
 import '../widgets/custom_app_bar.dart';
 import '../bijoy_helper/bijoy_helper.dart' as bh; // Using local bijoy_helper
 import '../models/srojonshil_question.dart';
+import '../models/highschool_question.dart';
+import 'question_paper_preview_page.dart';
+import 'highschool_qpaper_generator_page.dart';
+import '../services/highschool_export_service.dart';
+import '../services/highschool_file_export_service.dart';
 
 class ExamPaperBuilderPage extends StatefulWidget {
   const ExamPaperBuilderPage({super.key});
@@ -157,10 +162,10 @@ class _ExamPaperBuilderPageState extends State<ExamPaperBuilderPage>
 
     final prefs = await SharedPreferences.getInstance();
     String provider = prefs.getString('global_ai_provider') ?? 'google';
-    String selectedModel = prefs.getString('global_image_model') ?? 
-                          prefs.getString('global_selected_model') ?? 
-                          prefs.getString('selected_model') ?? 
-                          'gemini-2.0-flash-001';
+    String selectedModel = prefs.getString('global_image_model') ??
+        prefs.getString('global_selected_model') ??
+        prefs.getString('selected_model') ??
+        'gemini-2.0-flash-001';
 
     // Ensure model supports images
     if (selectedModel.startsWith('gemma') || selectedModel.contains('image')) {
@@ -178,10 +183,11 @@ class _ExamPaperBuilderPageState extends State<ExamPaperBuilderPage>
     if (cleanUrl.endsWith('/')) {
       cleanUrl = cleanUrl.substring(0, cleanUrl.length - 1);
     }
-    
+
     final bool isGoogle = provider == 'google';
-    final url = isGoogle 
-        ? Uri.parse('$cleanUrl/models/$selectedModel:generateContent?key=$apiKey')
+    final url = isGoogle
+        ? Uri.parse(
+            '$cleanUrl/models/$selectedModel:generateContent?key=$apiKey')
         : (cleanUrl.endsWith('/chat/completions')
             ? Uri.parse(cleanUrl)
             : Uri.parse('$cleanUrl/chat/completions'));
@@ -313,12 +319,15 @@ class _ExamPaperBuilderPageState extends State<ExamPaperBuilderPage>
         if (response.statusCode == 200) {
           final jsonResponse = json.decode(utf8.decode(response.bodyBytes));
           String reply = '';
-          if (jsonResponse['candidates'] != null && jsonResponse['candidates'].isNotEmpty) {
-            reply = jsonResponse['candidates'][0]['content']['parts'][0]['text'];
-          } else if (jsonResponse['choices'] != null && jsonResponse['choices'].isNotEmpty) {
+          if (jsonResponse['candidates'] != null &&
+              jsonResponse['candidates'].isNotEmpty) {
+            reply =
+                jsonResponse['candidates'][0]['content']['parts'][0]['text'];
+          } else if (jsonResponse['choices'] != null &&
+              jsonResponse['choices'].isNotEmpty) {
             reply = jsonResponse['choices'][0]['message']['content'];
           }
-          
+
           if (reply.isNotEmpty) {
             debugPrint('Raw API Reply (Diagnostic): $reply');
 
@@ -409,12 +418,15 @@ class _ExamPaperBuilderPageState extends State<ExamPaperBuilderPage>
         if (response.statusCode == 200) {
           final jsonResponse = json.decode(utf8.decode(response.bodyBytes));
           String reply = '';
-          if (jsonResponse['candidates'] != null && jsonResponse['candidates'].isNotEmpty) {
-            reply = jsonResponse['candidates'][0]['content']['parts'][0]['text'];
-          } else if (jsonResponse['choices'] != null && jsonResponse['choices'].isNotEmpty) {
+          if (jsonResponse['candidates'] != null &&
+              jsonResponse['candidates'].isNotEmpty) {
+            reply =
+                jsonResponse['candidates'][0]['content']['parts'][0]['text'];
+          } else if (jsonResponse['choices'] != null &&
+              jsonResponse['choices'].isNotEmpty) {
             reply = jsonResponse['choices'][0]['message']['content'];
           }
-          
+
           if (reply.isNotEmpty) {
             debugPrint('Raw API Reply (Diagnostic): $reply');
 
@@ -488,6 +500,7 @@ class _ExamPaperBuilderPageState extends State<ExamPaperBuilderPage>
       if (!mounted) return;
       if (_hasGeneratedQuestions()) {
         _showSuccessSnackBar('প্রশ্ন সফলভাবে তৈরি হয়েছে!');
+        await _openGeneratedPreview();
       } else {
         _showErrorSnackBar('প্রশ্ন তৈরি করা যায়নি।');
       }
@@ -1265,6 +1278,47 @@ class _ExamPaperBuilderPageState extends State<ExamPaperBuilderPage>
                 ),
                 const SizedBox(height: 24),
 
+                // The single Exam Paper Builder entry also exposes the
+                // question-bank paper workflow, so it is no longer a separate
+                // tool on the Tools page.
+                _buildGradientCard(
+                  colors: [
+                    const Color(0xFFEDE9FE),
+                    const Color(0xFFE0F2FE),
+                  ],
+                  child: ListTile(
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                    leading: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF5C35E3).withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(Icons.menu_book_rounded,
+                          color: Color(0xFF5C35E3)),
+                    ),
+                    title: const Text(
+                      'High School Question Bank',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: const Text(
+                      'গুগল শিটের প্রশ্ন নিয়ে একই লাইভ প্রিভিউতে প্রশ্নপত্র তৈরি করুন',
+                    ),
+                    trailing: const Icon(Icons.arrow_forward_ios,
+                        size: 18, color: Color(0xFF5C35E3)),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const HighSchoolQPaperGeneratorPage(),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 24),
+
                 // Basic Information
                 _buildGradientCard(
                   child: Padding(
@@ -1470,7 +1524,7 @@ class _ExamPaperBuilderPageState extends State<ExamPaperBuilderPage>
                         child: OutlinedButton.icon(
                           onPressed: _showGeneratedQuestions,
                           icon: const Icon(Icons.preview),
-                          label: const Text('প্রশ্ন দেখুন'),
+                          label: const Text('লাইভ প্রিভিউ দেখুন'),
                           style: OutlinedButton.styleFrom(
                             padding: const EdgeInsets.symmetric(vertical: 12),
                             foregroundColor: Color(0xFF6C63FF),
@@ -1504,421 +1558,178 @@ class _ExamPaperBuilderPageState extends State<ExamPaperBuilderPage>
         _mcqQuestions.isNotEmpty;
   }
 
-  void _showGeneratedQuestions() {
-    // Debug: Print question counts
-    debugPrint('=== Question Counts ===');
-    debugPrint('Creative: ${_creativeSrojonshilQuestions.length}');
-    debugPrint('Short: ${_shortSangkhiptoQuestions.length}');
-    debugPrint('MCQ: ${_mcqQuestions.length}');
+  /// Convert this page's generated payloads to the shared high-school paper
+  /// model. That lets the builder use the same HTML/live-preview pipeline as
+  /// the question-bank paper generator.
+  List<HighSchoolQuestion> _generatedHighSchoolQuestions() {
+    final subject = _subjectController.text.trim();
+    final questions = <HighSchoolQuestion>[];
 
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('তৈরি হওয়া প্রশ্নসমূহ'),
-        content: SizedBox(
-          width: double.maxFinite,
-          height: 400,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (_creativeSrojonshilQuestions.isNotEmpty) ...[
-                  Text('সৃজনশীল প্রশ্ন:',
-                      style:
-                          TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                  SizedBox(height: 8),
-                  ...List.generate(
-                    _creativeSrojonshilQuestions.length,
-                    (index) {
-                      final question = _creativeSrojonshilQuestions[index];
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${question.questionNumber}. ${question.stem}',
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.bold), // Bold for stem
-                            ),
-                            const SizedBox(height: 4), // Small gap after stem
-                            ...question.subQuestions.map(
-                              (subQ) => Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      '${subQ.label}) ${subQ.text}',
-                                    ),
-                                  ),
-                                  Text(
-                                    '(${subQ.marks})', // Just marks, no "নম্বর"
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                  SizedBox(height: 16),
-                ],
-                if (_shortSangkhiptoQuestions.isNotEmpty) ...[
-                  Text('সংক্ষিপ্ত প্রশ্ন:',
-                      style:
-                          TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                  SizedBox(height: 8),
-                  ...List.generate(
-                    _shortSangkhiptoQuestions.length,
-                    (index) => Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
-                      child: Text(
-                          '${index + 1}. ${_shortSangkhiptoQuestions[index]}'),
-                    ),
-                  ),
-                  SizedBox(height: 16),
-                ],
-                if (_mcqQuestions.isNotEmpty) ...[
-                  Text('বহুনির্বাচনি প্রশ্ন:',
-                      style:
-                          TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                  SizedBox(height: 8),
-                  ...List.generate(
-                    _mcqQuestions.length,
-                    (index) => Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
-                      child: Text('${index + 1}. ${_mcqQuestions[index]}'),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
+    for (var index = 0; index < _creativeSrojonshilQuestions.length; index++) {
+      final question = _creativeSrojonshilQuestions[index];
+      questions.add(
+        HighSchoolQuestion(
+          id: 'generated-cq-${index + 1}',
+          className: '',
+          subject: subject,
+          chapterNumber: '',
+          chapterName: '',
+          questionType: 'CQ',
+          stemText: question.stem,
+          stemImageUrl: '',
+          subQuestionsData: [
+            for (final subQuestion in question.subQuestions)
+              CqSubQuestion(
+                label: subQuestion.label,
+                mark: subQuestion.marks,
+                text: subQuestion.text,
+              ),
+          ],
+          boardYearTag: '',
+          isSelected: true,
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text('বন্ধ করুন'),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(context);
-              _editQuestions();
-            },
-            child: Text('সম্পাদনা করুন'),
-          ),
-        ],
+      );
+    }
+
+    for (var index = 0; index < _shortSangkhiptoQuestions.length; index++) {
+      questions.add(
+        HighSchoolQuestion.manual(
+          className: '',
+          subject: subject,
+          chapterNumber: '',
+          chapterName: '',
+          questionType: 'RQ',
+          text: _shortSangkhiptoQuestions[index],
+        ),
+      );
+    }
+
+    for (var index = 0; index < _mcqQuestions.length; index++) {
+      final parsed = _parseGeneratedMcq(_mcqQuestions[index]);
+      questions.add(
+        HighSchoolQuestion.manual(
+          className: '',
+          subject: subject,
+          chapterNumber: '',
+          chapterName: '',
+          questionType: 'MCQ',
+          text: parsed.question,
+          options: parsed.options,
+          correctAnswer: parsed.correctAnswer,
+        ),
+      );
+    }
+
+    return questions;
+  }
+
+  _GeneratedMcq _parseGeneratedMcq(String rawQuestion) {
+    final lines = rawQuestion
+        .split(RegExp(r'\r?\n'))
+        .map((line) => line.trim())
+        .where((line) => line.isNotEmpty)
+        .toList();
+    if (lines.isEmpty) {
+      return const _GeneratedMcq(question: '', options: [], correctAnswer: '');
+    }
+
+    var question = lines.first.replaceFirst(
+      RegExp(r'^\s*[0-9০-৯]+[.)]\s*'),
+      '',
+    );
+    question = question.replaceFirst(
+      RegExp(r'^(প্রশ্ন|Question)\s*:\s*', caseSensitive: false),
+      '',
+    );
+
+    final options = <String>[];
+    var correctAnswer = '';
+    for (final line in lines.skip(1)) {
+      final optionMatch = RegExp(
+        r'^([কখগঘABCD])\s*[).:\-]\s*(.+)$',
+        caseSensitive: false,
+      ).firstMatch(line);
+      if (optionMatch != null) {
+        options.add(optionMatch.group(2)!.trim());
+        continue;
+      }
+
+      final answerMatch = RegExp(
+        r'^(সঠিক উত্তর|সঠিক উত্তরটি|Correct answer)\s*:\s*(.+)$',
+        caseSensitive: false,
+      ).firstMatch(line);
+      if (answerMatch != null) {
+        correctAnswer = answerMatch.group(2)!.trim();
+      }
+    }
+
+    return _GeneratedMcq(
+      question: question.trim(),
+      options: options,
+      correctAnswer: correctAnswer,
+    );
+  }
+
+  Future<void> _openGeneratedPreview() async {
+    final questions = _generatedHighSchoolQuestions();
+    if (questions.isEmpty) {
+      _showErrorSnackBar('প্রিভিউ করার জন্য আগে প্রশ্ন তৈরি করুন।');
+      return;
+    }
+
+    final subject = _subjectController.text.trim();
+    final examName = subject.isEmpty ? 'প্রশ্নপত্র' : '$subject প্রশ্নপত্র';
+    if (!QuestionPaperPreviewPage.supportsWebView) {
+      await _openGeneratedPreviewExternally(
+        questions,
+        examName: examName,
+      );
+      return;
+    }
+
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => QuestionPaperPreviewPage(
+          schoolName: _instituteController.text,
+          examName: examName,
+          subject: subject,
+          className: '',
+          time: _examTimeController.text,
+          totalMarks: _totalMarksController.text,
+          questions: questions,
+          cqInstruction: _directionsController.text,
+        ),
       ),
     );
   }
 
-  void _editQuestions() {
-    showDialog(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          title: Text('প্রশ্ন সম্পাদনা করুন'),
-          content: SizedBox(
-            width: double.maxFinite,
-            height: 400,
-            child: DefaultTabController(
-              length: 3,
-              child: Column(
-                children: [
-                  TabBar(
-                    tabs: [
-                      Tab(text: 'সৃজনশীল'),
-                      Tab(text: 'সংক্ষিপ্ত'),
-                      Tab(text: 'MCQ'),
-                    ],
-                  ),
-                  Expanded(
-                    child: TabBarView(
-                      children: [
-                        // Creative Questions Edit
-                        ListView.builder(
-                          itemCount: _creativeSrojonshilQuestions.length,
-                          itemBuilder: (context, index) {
-                            final question =
-                                _creativeSrojonshilQuestions[index];
-                            return Card(
-                              margin: EdgeInsets.all(8),
-                              child: Padding(
-                                padding: EdgeInsets.all(12),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    // Question number header
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Text(
-                                          'প্রশ্ন ${question.questionNumber}',
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 16,
-                                          ),
-                                        ),
-                                        IconButton(
-                                          icon: Icon(Icons.delete,
-                                              color: Colors.red),
-                                          onPressed: () {
-                                            setState(() {
-                                              _creativeSrojonshilQuestions
-                                                  .removeAt(index);
-                                            });
-                                          },
-                                        ),
-                                      ],
-                                    ),
-                                    SizedBox(height: 8),
-                                    // Stem editing
-                                    TextFormField(
-                                      initialValue: question.stem,
-                                      maxLines: 3,
-                                      decoration: InputDecoration(
-                                        labelText: 'উদ্দীপক',
-                                        border: OutlineInputBorder(),
-                                        filled: true,
-                                        fillColor: Colors.blue.shade50,
-                                      ),
-                                      onChanged: (value) {
-                                        // Update the stem directly
-                                        _creativeSrojonshilQuestions[index] =
-                                            SrojonshilQuestion(
-                                          questionNumber:
-                                              question.questionNumber,
-                                          stem: value,
-                                          subQuestions: question.subQuestions,
-                                        );
-                                      },
-                                    ),
-                                    SizedBox(height: 12),
-                                    // Sub-questions editing
-                                    Text(
-                                      'উপ-প্রশ্নসমূহ:',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 14,
-                                      ),
-                                    ),
-                                    SizedBox(height: 8),
-                                    ...List.generate(
-                                      question.subQuestions.length,
-                                      (subIndex) {
-                                        final subQ =
-                                            question.subQuestions[subIndex];
-                                        return Padding(
-                                          padding: EdgeInsets.only(bottom: 8),
-                                          child: Row(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Container(
-                                                width: 40,
-                                                padding: EdgeInsets.all(8),
-                                                child: Text(
-                                                  '${subQ.label})',
-                                                  style: TextStyle(
-                                                    fontWeight: FontWeight.bold,
-                                                    fontSize: 14,
-                                                  ),
-                                                ),
-                                              ),
-                                              Expanded(
-                                                child: TextFormField(
-                                                  initialValue: subQ.text,
-                                                  maxLines: 2,
-                                                  decoration: InputDecoration(
-                                                    hintText: 'প্রশ্ন লিখুন',
-                                                    border:
-                                                        OutlineInputBorder(),
-                                                    contentPadding:
-                                                        EdgeInsets.all(8),
-                                                  ),
-                                                  onChanged: (value) {
-                                                    // Update the sub-question
-                                                    final updatedSubQuestions =
-                                                        List<SubQuestion>.from(
-                                                            question
-                                                                .subQuestions);
-                                                    updatedSubQuestions[
-                                                        subIndex] = SubQuestion(
-                                                      label: subQ.label,
-                                                      text: value,
-                                                      marks: subQ.marks,
-                                                    );
-                                                    _creativeSrojonshilQuestions[
-                                                            index] =
-                                                        SrojonshilQuestion(
-                                                      questionNumber: question
-                                                          .questionNumber,
-                                                      stem: question.stem,
-                                                      subQuestions:
-                                                          updatedSubQuestions,
-                                                    );
-                                                  },
-                                                ),
-                                              ),
-                                              SizedBox(width: 8),
-                                              SizedBox(
-                                                width: 60,
-                                                child: TextFormField(
-                                                  initialValue:
-                                                      subQ.marks.toString(),
-                                                  keyboardType:
-                                                      TextInputType.number,
-                                                  decoration: InputDecoration(
-                                                    labelText: 'নম্বর',
-                                                    border:
-                                                        OutlineInputBorder(),
-                                                    contentPadding:
-                                                        EdgeInsets.all(8),
-                                                  ),
-                                                  onChanged: (value) {
-                                                    final marks =
-                                                        int.tryParse(value) ??
-                                                            subQ.marks;
-                                                    final updatedSubQuestions =
-                                                        List<SubQuestion>.from(
-                                                            question
-                                                                .subQuestions);
-                                                    updatedSubQuestions[
-                                                        subIndex] = SubQuestion(
-                                                      label: subQ.label,
-                                                      text: subQ.text,
-                                                      marks: marks,
-                                                    );
-                                                    _creativeSrojonshilQuestions[
-                                                            index] =
-                                                        SrojonshilQuestion(
-                                                      questionNumber: question
-                                                          .questionNumber,
-                                                      stem: question.stem,
-                                                      subQuestions:
-                                                          updatedSubQuestions,
-                                                    );
-                                                  },
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        );
-                                      },
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                        // Short Questions Edit
-                        ListView.builder(
-                          itemCount: _shortSangkhiptoQuestions.length,
-                          itemBuilder: (context, index) => Card(
-                            child: Padding(
-                              padding: EdgeInsets.all(8),
-                              child: Column(
-                                children: [
-                                  TextFormField(
-                                    initialValue:
-                                        _shortSangkhiptoQuestions[index],
-                                    maxLines: 3,
-                                    onChanged: (value) {
-                                      _shortSangkhiptoQuestions[index] = value;
-                                    },
-                                  ),
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.end,
-                                    children: [
-                                      IconButton(
-                                        icon: Icon(Icons.delete,
-                                            color: Colors.red),
-                                        onPressed: () {
-                                          setState(() {
-                                            _shortSangkhiptoQuestions
-                                                .removeAt(index);
-                                            // Also remove the corresponding answer
-                                            if (index <
-                                                _shortSangkhiptoAnswers
-                                                    .length) {
-                                              _shortSangkhiptoAnswers
-                                                  .removeAt(index);
-                                            }
-                                          });
-                                        },
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        // MCQ Questions Edit
-                        ListView.builder(
-                          itemCount: _mcqQuestions.length,
-                          itemBuilder: (context, index) => Card(
-                            child: Padding(
-                              padding: EdgeInsets.all(8),
-                              child: Column(
-                                children: [
-                                  TextFormField(
-                                    initialValue: _mcqQuestions[index],
-                                    maxLines: 4,
-                                    onChanged: (value) {
-                                      _mcqQuestions[index] = value;
-                                    },
-                                  ),
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.end,
-                                    children: [
-                                      IconButton(
-                                        icon: Icon(Icons.delete,
-                                            color: Colors.red),
-                                        onPressed: () {
-                                          setState(() {
-                                            _mcqQuestions.removeAt(index);
-                                            // Also remove the corresponding answer
-                                            if (index < _mcqAnswers.length) {
-                                              _mcqAnswers.removeAt(index);
-                                            }
-                                          });
-                                        },
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text('বন্ধ করুন'),
-            ),
-            TextButton(
-              onPressed: () {
-                Navigator.pop(context);
-                this.setState(() {}); // Refresh main UI
-              },
-              child: Text('সংরক্ষণ করুন'),
-            ),
-          ],
-        ),
-      ),
+  Future<void> _openGeneratedPreviewExternally(
+    List<HighSchoolQuestion> questions, {
+    required String examName,
+  }) async {
+    await HighSchoolExportService.preloadPaperFonts();
+    final html = HighSchoolExportService.generateHtml(
+      schoolName: _instituteController.text,
+      examName: examName,
+      subject: _subjectController.text,
+      className: '',
+      time: _examTimeController.text,
+      totalMarks: _totalMarksController.text,
+      questions: questions,
+      cqInstruction: _directionsController.text,
+      desktopMode: true,
     );
+    final file = await HighSchoolFileExportService.saveFile(
+      content: html,
+      fileName: 'exam_paper_preview.html',
+    );
+    if (!mounted) return;
+    await HighSchoolFileExportService.openExportedFile(context, file);
+  }
+
+  void _showGeneratedQuestions() {
+    _openGeneratedPreview();
   }
 
   @override
@@ -1934,4 +1745,16 @@ class _ExamPaperBuilderPageState extends State<ExamPaperBuilderPage>
     _mcqCountController.dispose();
     super.dispose();
   }
+}
+
+class _GeneratedMcq {
+  final String question;
+  final List<String> options;
+  final String correctAnswer;
+
+  const _GeneratedMcq({
+    required this.question,
+    required this.options,
+    required this.correctAnswer,
+  });
 }
