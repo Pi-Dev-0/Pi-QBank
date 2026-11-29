@@ -9,6 +9,16 @@ import '../config/app_config.dart';
 import 'package:pi_qbank/widgets/api_key_dialog.dart';
 import 'package:pi_qbank/widgets/custom_app_bar.dart';
 import 'package:pi_qbank/services/question_generator_google_sheet_service.dart';
+import 'package:pi_qbank/pages/fill_in_the_blanks_test_page.dart';
+import 'package:pi_qbank/pages/mcq_test_page.dart';
+import 'package:pi_qbank/pages/short_question_page.dart';
+import 'package:pi_qbank/pages/short_question_analytics_page.dart';
+import 'package:pi_qbank/pages/saved_tests_page.dart';
+import 'package:pi_qbank/services/test_result_service.dart';
+import 'package:pi_qbank/services/saved_test_service.dart';
+import 'package:pi_qbank/models/saved_test.dart';
+import 'package:pi_qbank/widgets/view_and_edit_questions_dialog.dart';
+import 'package:uuid/uuid.dart';
 
 class QuestionGeneratorPage extends StatefulWidget {
   const QuestionGeneratorPage({super.key});
@@ -19,13 +29,21 @@ class QuestionGeneratorPage extends StatefulWidget {
 
 class _QuestionGeneratorPageState extends State<QuestionGeneratorPage>
     with TickerProviderStateMixin {
-  String? _selectedQuestionType; // Changed from _selectedTestType
+  String? _selectedQuestionType;
+  String _selectedMode = 'Read';
   int? _numberOfQuestions;
+  int? _testTimeInMinutes = 10;
   final List<XFile> _selectedImages = [];
   final List<String> _selectedImageMimeTypes = [];
   String _aiResponse = '';
   bool _isProcessingImage = false;
   String _selectedLanguage = 'বাংলা';
+  final TextEditingController _customCommandController =
+      TextEditingController();
+  final TextEditingController _testTimeController =
+      TextEditingController(text: '10');
+  bool _showAdvancedSettings = false;
+  final Uuid _uuid = const Uuid();
   final List<Map<String, String>> _generatedQuestions = [];
   String _generatedTopic = ''; // New state for the generated topic
   String? _selectedClass; // New state for selected class
@@ -64,6 +82,8 @@ class _QuestionGeneratorPageState extends State<QuestionGeneratorPage>
   void dispose() {
     _animationController.dispose();
     _scrollController.dispose(); // Dispose ScrollController
+    _customCommandController.dispose();
+    _testTimeController.dispose();
     super.dispose();
   }
 
@@ -91,6 +111,7 @@ class _QuestionGeneratorPageState extends State<QuestionGeneratorPage>
           _selectedImageMimeTypes.addAll(validMimeTypes);
           _aiResponse = '';
           _generatedTopic = ''; // Reset topic
+          _generatedQuestions.clear();
           _generatedMcqs.clear();
           _answerVisibility.clear();
         });
@@ -127,6 +148,7 @@ class _QuestionGeneratorPageState extends State<QuestionGeneratorPage>
             _selectedImageMimeTypes.add(photo.mimeType ?? 'image/jpeg');
             _aiResponse = '';
             _generatedTopic = '';
+            _generatedQuestions.clear();
             _generatedMcqs.clear();
             _answerVisibility.clear();
           });
@@ -180,6 +202,9 @@ class _QuestionGeneratorPageState extends State<QuestionGeneratorPage>
         : 'Generate questions and answers strictly in English language. ';
     final String imageContext =
         _selectedImages.length > 1 ? 'these images' : 'this image';
+    final String customCommand = _customCommandController.text.trim();
+    final String customInstruction =
+        customCommand.isNotEmpty ? '$customCommand. ' : '';
 
     String topicInstruction = _selectedLanguage == 'বাংলা'
         ? 'এই $imageContext উপর ভিত্তি করে একটি উপযুক্ত বিষয় বা শিরোনাম তৈরি করুন এবং আপনার প্রতিক্রিয়ার শুরুতে "বিষয়:" দিয়ে শুরু করুন। তারপর, '
@@ -188,25 +213,30 @@ class _QuestionGeneratorPageState extends State<QuestionGeneratorPage>
     switch (questionType) {
       case 'Short Question':
         if (_selectedLanguage == 'বাংলা') {
-          return '$topicInstruction$languageInstructionএই $imageContext সম্পর্কে $questionsCount টি সংক্ষিপ্ত উত্তর প্রশ্ন তৈরি করুন যার জন্য সংক্ষিপ্ত ব্যাখ্যার প্রয়োজন। প্রতিটি উত্তর ১-৩ শব্দের মধ্যে হওয়া উচিত। প্রতিটি প্রশ্নের উত্তর একটি নতুন লাইনে "উত্তর:" দিয়ে শুরু হবে।';
+          return '$topicInstruction$languageInstruction$customInstructionএই $imageContext সম্পর্কে $questionsCount টি সংক্ষিপ্ত উত্তর প্রশ্ন তৈরি করুন যার জন্য সংক্ষিপ্ত ব্যাখ্যার প্রয়োজন। প্রতিটি উত্তর ১-৩ শব্দের মধ্যে হওয়া উচিত। প্রতিটি প্রশ্নের উত্তর একটি নতুন লাইনে "উত্তর:" দিয়ে শুরু হবে।';
         }
-        return '$topicInstruction${languageInstruction}Generate $questionsCount short answer questions about $imageContext that require brief explanations. Each answer should be 1-3 words. Each answer must start on a new line with "Answer:".';
+        return '$topicInstruction$languageInstruction$customInstruction Generate $questionsCount short answer questions about $imageContext that require brief explanations. Each answer should be 1-3 words. Each answer must start on a new line with "Answer:".';
       case 'Broad Question':
         if (_selectedLanguage == 'বাংলা') {
-          return '$topicInstruction$languageInstructionএই $imageContext সম্পর্কে $questionsCount টি বিস্তারিত উত্তর প্রশ্ন তৈরি করুন যার জন্য বিস্তারিত ব্যাখ্যার প্রয়োজন। প্রতিটি উত্তর ৫-২০ বাক্যের মধ্যে হওয়া উচিত। প্রতিটি প্রশ্নের উত্তর একটি নতুন লাইনে "উত্তর:" দিয়ে শুরু হবে।';
+          return '$topicInstruction$languageInstruction$customInstructionএই $imageContext সম্পর্কে $questionsCount টি বিস্তারিত উত্তর প্রশ্ন তৈরি করুন যার জন্য বিস্তারিত ব্যাখ্যার প্রয়োজন। প্রতিটি উত্তর ৫-২০ বাক্যের মধ্যে হওয়া উচিত। প্রতিটি প্রশ্নের উত্তর একটি নতুন লাইনে "উত্তর:" দিয়ে শুরু হবে।';
         }
-        return '$topicInstruction${languageInstruction}Generate $questionsCount broad answer questions about $imageContext that require detailed explanations. Each answer should be 5-20 sentences. Each answer must start on a new line with "Answer:".';
+        return '$topicInstruction$languageInstruction$customInstruction Generate $questionsCount broad answer questions about $imageContext that require detailed explanations. Each answer should be 5-20 sentences. Each answer must start on a new line with "Answer:".';
       case 'Quiz Test':
         if (_selectedLanguage == 'বাংলা') {
-          return '$topicInstruction$languageInstructionএই $imageContext সম্পর্কে $questionsCount টি কুইজ প্রশ্ন তৈরি করুন। প্রতিটি প্রশ্নের উত্তর অবশ্যই মাত্র একটি বা দুটি শব্দের মধ্যে হতে হবে। প্রতিটি প্রশ্নের উত্তর একটি নতুন লাইনে "উত্তর:" দিয়ে শুরু হবে।';
+          return '$topicInstruction$languageInstruction$customInstructionএই $imageContext সম্পর্কে $questionsCount টি কুইজ প্রশ্ন তৈরি করুন। প্রতিটি প্রশ্নের উত্তর অবশ্যই মাত্র একটি বা দুটি শব্দের মধ্যে হতে হবে। প্রতিটি প্রশ্নের উত্তর একটি নতুন লাইনে "উত্তর:" দিয়ে শুরু হবে।';
         }
-        return '$topicInstruction${languageInstruction}Generate $questionsCount quiz questions about $imageContext. Each answer MUST be only one or two words long. Each answer must start on a new line with "Answer:".';
+        return '$topicInstruction$languageInstruction$customInstruction Generate $questionsCount quiz questions about $imageContext. Each answer MUST be only one or two words long. Each answer must start on a new line with "Answer:".';
+      case 'Fill In the Blanks':
+        if (_selectedLanguage == 'বাংলা') {
+          return '$topicInstruction$languageInstruction$customInstructionএই $imageContext সম্পর্কে $questionsCount টি শূন্যস্থান পূরণ প্রশ্ন তৈরি করুন। প্রতিটি প্রশ্নে _____ থাকবে এবং তার পরের লাইনে "উত্তর:" দিয়ে সঠিক উত্তর লিখুন।';
+        }
+        return '$topicInstruction$languageInstruction$customInstruction Generate $questionsCount fill-in-the-blank questions about $imageContext. Each question must contain _____ and the next line must start with "Answer:" followed by the correct answer.';
       case 'MCQ':
         final String mcqLanguageInstruction = _selectedLanguage == 'বাংলা'
             ? 'Generate questions and answers strictly in Bengali (Bangla) language.'
             : 'Generate questions and answers strictly in English language.';
         return '''
-$mcqLanguageInstruction Generate $questionsCount multiple choice questions about $imageContext with 4 options each. 
+$mcqLanguageInstruction $customInstruction Generate $questionsCount multiple choice questions about $imageContext with 4 options each.
 Each question must also include the correct answer.
 Respond in the following JSON format:
 
@@ -426,12 +456,12 @@ Respond in the following JSON format:
 
         setState(() {
           _aiResponse = reply;
-          if (_selectedQuestionType == 'MCQ') {
-            _parseGeneratedMcqs(reply);
-          } else {
-            _parseGeneratedQuestions();
-          }
         });
+        if (_selectedQuestionType == 'MCQ') {
+          _parseGeneratedMcqs(reply);
+        } else {
+          _parseGeneratedQuestions();
+        }
         // Scroll to top after questions are generated
         _scrollController.animateTo(
           0.0,
@@ -491,7 +521,7 @@ Respond in the following JSON format:
       child: Scaffold(
         backgroundColor: Colors.grey.shade50,
         appBar: CustomAppBar(
-          title: 'Question Generator',
+          title: 'Question Generator & Test',
           centerTitle: true,
         ),
         body: AnimatedBuilder(
@@ -512,6 +542,9 @@ Respond in the following JSON format:
                         _buildHeaderSection(),
                         const SizedBox(height: 24),
 
+                        _buildUtilityActions(),
+                        const SizedBox(height: 24),
+
                         // Configuration Section
                         _buildConfigurationSection(),
                         const SizedBox(height: 24),
@@ -530,10 +563,18 @@ Respond in the following JSON format:
 
                       // AI Response Display
                       if (!showInputForm) ...[
+                        _buildModeSelector(),
+                        const SizedBox(height: 24),
                         if (_selectedQuestionType == 'MCQ')
-                          _buildMCQResponseSection()
+                          _selectedMode == 'Read'
+                              ? _buildMCQResponseSection()
+                              : _buildTestReadySection()
+                        else if (_selectedMode == 'Read')
+                          _buildAIResponseSection()
                         else
-                          _buildAIResponseSection(),
+                          _buildTestReadySection(),
+                        const SizedBox(height: 24),
+                        _buildResultActionButtons(),
                       ],
                     ],
                   ),
@@ -586,7 +627,7 @@ Respond in the following JSON format:
           ),
           const SizedBox(height: 8),
           Text(
-            'Upload an image and let AI generate questions for you',
+            'Generate questions, read answers, or take a test from one place',
             style: TextStyle(
               fontSize: 16,
               color: Colors.white.withOpacity(0.9),
@@ -596,6 +637,62 @@ Respond in the following JSON format:
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildUtilityActions() {
+    return Column(
+      children: [
+        SizedBox(
+          width: double.infinity,
+          height: 52,
+          child: OutlinedButton.icon(
+            onPressed: () async {
+              final results = await TestResultService.loadTestResults();
+              if (!mounted) return;
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ShortQuestionAnalyticsPage(
+                    testResults: results,
+                  ),
+                ),
+              );
+            },
+            icon: const Icon(Icons.analytics_outlined),
+            label: const Text('View Test Analytics'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.deepOrange.shade700,
+              side: BorderSide(color: Colors.deepOrange.shade200),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          height: 52,
+          child: OutlinedButton.icon(
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const SavedTestsPage()),
+              );
+            },
+            icon: const Icon(Icons.save_alt_outlined),
+            label: const Text('View Saved Tests'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.teal.shade700,
+              side: BorderSide(color: Colors.teal.shade200),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -648,7 +745,13 @@ Respond in the following JSON format:
             label: 'Question Type',
             icon: Icons.assignment_outlined,
             value: _selectedQuestionType,
-            items: ['Short Question', 'Quiz Test', 'Broad Question', 'MCQ'],
+            items: [
+              'Short Question',
+              'Quiz Test',
+              'Broad Question',
+              'MCQ',
+              'Fill In the Blanks',
+            ],
             onChanged: (String? newValue) {
               setState(() {
                 _selectedQuestionType = newValue;
@@ -670,6 +773,69 @@ Respond in the following JSON format:
                 });
               }
             },
+          ),
+          const SizedBox(height: 20),
+          _buildModeSelector(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildModeSelector() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.purple.shade50,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.purple.shade100),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'After generation',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: Colors.purple.shade800,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: ChoiceChip(
+                  avatar: const Icon(Icons.menu_book_outlined, size: 18),
+                  label: const Text('Read'),
+                  selected: _selectedMode == 'Read',
+                  onSelected: (_) => setState(() => _selectedMode = 'Read'),
+                  selectedColor: Colors.white,
+                  labelStyle: TextStyle(
+                    color: _selectedMode == 'Read'
+                        ? Colors.purple.shade700
+                        : Colors.grey.shade700,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: ChoiceChip(
+                  avatar: const Icon(Icons.play_arrow_outlined, size: 18),
+                  label: const Text('Take Test'),
+                  selected: _selectedMode == 'Take Test',
+                  onSelected: (_) =>
+                      setState(() => _selectedMode = 'Take Test'),
+                  selectedColor: Colors.white,
+                  labelStyle: TextStyle(
+                    color: _selectedMode == 'Take Test'
+                        ? Colors.purple.shade700
+                        : Colors.grey.shade700,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -917,6 +1083,62 @@ Respond in the following JSON format:
               });
             },
           ),
+          const SizedBox(height: 16),
+          _buildStylishTextField(
+            label: 'Test Time (minutes)',
+            icon: Icons.timer_outlined,
+            keyboardType: TextInputType.number,
+            controller: _testTimeController,
+            onChanged: (value) {
+              setState(() {
+                _testTimeInMinutes = int.tryParse(value);
+              });
+            },
+          ),
+          const SizedBox(height: 16),
+          Theme(
+            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+              collapsedBackgroundColor: Colors.grey.shade50,
+              backgroundColor: Colors.grey.shade50,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(color: Colors.grey.shade200),
+              ),
+              title: Text(
+                'Advanced Settings',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.grey.shade700,
+                ),
+              ),
+              leading: Icon(Icons.api_outlined, color: Colors.purple.shade600),
+              trailing: Icon(
+                _showAdvancedSettings
+                    ? Icons.keyboard_arrow_up
+                    : Icons.keyboard_arrow_down,
+                color: Colors.purple.shade600,
+              ),
+              onExpansionChanged: (expanded) {
+                setState(() => _showAdvancedSettings = expanded);
+              },
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: _buildStylishTextField(
+                    label: 'Custom AI Instruction',
+                    icon: Icons.text_snippet_outlined,
+                    keyboardType: TextInputType.text,
+                    controller: _customCommandController,
+                    maxLines: 3,
+                    onChanged: (_) {},
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -927,6 +1149,8 @@ Respond in the following JSON format:
     required IconData icon,
     required TextInputType keyboardType,
     required ValueChanged<String> onChanged,
+    TextEditingController? controller,
+    int? maxLines,
   }) {
     return Container(
       decoration: BoxDecoration(
@@ -935,6 +1159,8 @@ Respond in the following JSON format:
         color: Colors.grey.shade50,
       ),
       child: TextField(
+        controller: controller,
+        maxLines: maxLines,
         decoration: InputDecoration(
           labelText: label,
           prefixIcon: Icon(icon, color: Colors.orange.shade600),
@@ -1001,6 +1227,341 @@ Respond in the following JSON format:
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildTestReadySection() {
+    final int questionCount = _numberOfQuestions ??
+        (_selectedQuestionType == 'MCQ'
+            ? _generatedMcqs.length
+            : _generatedQuestions.length);
+
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Colors.green.shade50, Colors.teal.shade50],
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.green.shade200),
+      ),
+      child: Column(
+        children: [
+          Icon(Icons.play_circle_outline,
+              size: 56, color: Colors.green.shade700),
+          const SizedBox(height: 12),
+          Text(
+            'Your test is ready',
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+              color: Colors.green.shade900,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '$questionCount questions are prepared. Your answers will stay hidden while you take the test.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.green.shade800, height: 1.4),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildResultActionButtons() {
+    return Column(
+      children: [
+        if (_selectedMode == 'Read') ...[
+          _buildResultActionButton(
+            label: 'Take Test Instead',
+            icon: Icons.play_arrow,
+            colors: [Colors.green.shade600, Colors.green.shade800],
+            onPressed: () => setState(() => _selectedMode = 'Take Test'),
+          ),
+          const SizedBox(height: 16),
+        ],
+        _buildResultActionButton(
+          label: 'View & Edit Questions',
+          icon: Icons.edit_note,
+          colors: [Colors.purple.shade600, Colors.deepPurple.shade800],
+          onPressed: _viewAndEditQuestions,
+        ),
+        const SizedBox(height: 16),
+        _buildResultActionButton(
+          label: 'Save Test for Later',
+          icon: Icons.save,
+          colors: [Colors.orange.shade600, Colors.deepOrange.shade800],
+          onPressed: _saveTest,
+        ),
+        const SizedBox(height: 16),
+        _buildResultActionButton(
+          label: 'Start Test',
+          icon: Icons.play_arrow,
+          colors: [Colors.blue.shade600, Colors.indigo.shade800],
+          onPressed: _startTest,
+        ),
+        const SizedBox(height: 16),
+        _buildResultActionButton(
+          label: 'Upload to Server',
+          icon: Icons.cloud_upload,
+          colors: [Colors.deepPurple.shade600, Colors.purple.shade800],
+          onPressed: _uploadTestToServer,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildResultActionButton({
+    required String label,
+    required IconData icon,
+    required List<Color> colors,
+    required VoidCallback onPressed,
+  }) {
+    return Container(
+      width: double.infinity,
+      height: 56,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(colors: colors),
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: colors.first.withOpacity(0.25),
+            blurRadius: 12,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: ElevatedButton.icon(
+        onPressed: onPressed,
+        icon: Icon(icon, size: 24),
+        label: Text(
+          label,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        ),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: Colors.transparent,
+          foregroundColor: Colors.white,
+          shadowColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _startTest() {
+    if (_selectedQuestionType == null ||
+        _numberOfQuestions == null ||
+        _numberOfQuestions! <= 0 ||
+        _testTimeInMinutes == null ||
+        _testTimeInMinutes! <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content:
+              const Text('Please enter a valid question count and test time.'),
+          backgroundColor: Colors.orange.shade600,
+          behavior: SnackBarBehavior.floating,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      );
+      return;
+    }
+
+    final Widget testPage;
+    switch (_selectedQuestionType) {
+      case 'MCQ':
+        testPage = MCQTestPage(
+          numberOfQuestions: _numberOfQuestions!,
+          testTimeInMinutes: _testTimeInMinutes!,
+          selectedImages: _selectedImages,
+          aiResponse: _aiResponse,
+          language: _selectedLanguage,
+          isFromCloud: false,
+        );
+        break;
+      case 'Fill In the Blanks':
+        testPage = FillInTheBlanksTestPage(
+          numberOfQuestions: _numberOfQuestions!,
+          testTimeInMinutes: _testTimeInMinutes!,
+          aiResponse: _aiResponse,
+          language: _selectedLanguage,
+          selectedImages: _selectedImages,
+        );
+        break;
+      case 'Quiz Test':
+      case 'Short Question':
+      case 'Broad Question':
+      default:
+        testPage = ShortQuestionPage(
+          numberOfQuestions: _numberOfQuestions!,
+          testTimeInMinutes: _testTimeInMinutes!,
+          selectedImages: _selectedImages,
+          aiResponse: _aiResponse,
+          language: _selectedLanguage,
+          testType: _selectedQuestionType!,
+          isFromCloud: false,
+        );
+    }
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => testPage),
+    );
+  }
+
+  Future<void> _saveTest() async {
+    if (_selectedQuestionType == null ||
+        _numberOfQuestions == null ||
+        _numberOfQuestions! <= 0 ||
+        _testTimeInMinutes == null ||
+        _testTimeInMinutes! <= 0 ||
+        _aiResponse.isEmpty ||
+        _aiResponse.contains('Error')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text(
+              'Cannot save test. Generate questions and enter a valid test time first.'),
+          backgroundColor: Colors.red.shade600,
+          behavior: SnackBarBehavior.floating,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      );
+      return;
+    }
+
+    final savedTest = SavedTest(
+      id: _uuid.v4(),
+      testType: _selectedQuestionType!,
+      numberOfQuestions: _numberOfQuestions!,
+      testTimeInMinutes: _testTimeInMinutes!,
+      imagePaths: _selectedImages.map((image) => image.path).toList(),
+      aiResponse: _aiResponse,
+      language: _selectedLanguage,
+      savedDate: DateTime.now(),
+    );
+    await SavedTestService.saveTest(savedTest);
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('Test saved successfully!'),
+        backgroundColor: Colors.green.shade600,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    );
+  }
+
+  Future<void> _viewAndEditQuestions() async {
+    if (_aiResponse.isEmpty) return;
+
+    final List<Map<String, dynamic>> parsedQuestions = [];
+    try {
+      final cleanedResponse =
+          _aiResponse.replaceAll('```json', '').replaceAll('```', '').trim();
+      final jsonResponse = json.decode(cleanedResponse);
+      if (jsonResponse['questions'] == null) {
+        throw const FormatException('Not a valid MCQ JSON format.');
+      }
+      for (final question in jsonResponse['questions']) {
+        final questionText = question['question'] ?? 'No question text';
+        final Map<String, dynamic> options = question['options'] ?? {};
+        final correctAnswer = question['correct_answer'] ?? 'N/A';
+        var fullQuestion = questionText.toString();
+        options.forEach((key, value) {
+          fullQuestion += '\n$key: $value';
+        });
+        parsedQuestions.add({
+          'question': fullQuestion,
+          'answer': correctAnswer.toString(),
+        });
+      }
+    } catch (_) {
+      final questionBlocks = _aiResponse.trim().split(RegExp(r'\n\s*\n+'));
+      for (final block in questionBlocks) {
+        if (block.trim().isEmpty) continue;
+        final questionLines = <String>[];
+        var answer = '';
+        var answerFound = false;
+        for (var line in block.trim().split('\n')) {
+          line = line.trim();
+          if (RegExp(r'^(answer:|উত্তর:|উঃ)', caseSensitive: false)
+              .hasMatch(line)) {
+            answer = line
+                .replaceFirst(
+                    RegExp(r'^(answer:|উত্তর:|উঃ)', caseSensitive: false), '')
+                .trim();
+            answerFound = true;
+          } else if (!answerFound) {
+            questionLines.add(line);
+          } else {
+            answer += '\n$line';
+          }
+        }
+        var question = questionLines.join(' ').trim();
+        question =
+            question.replaceFirst(RegExp(r'^\d+\.\s*|^[০-৯]+\.\s*'), '').trim();
+        if (question.isNotEmpty) {
+          parsedQuestions.add({
+            'question': _stripMarkdown(question),
+            'answer': _stripMarkdown(answer),
+          });
+        }
+      }
+    }
+
+    if (!mounted || parsedQuestions.isEmpty) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ViewAndEditQuestionsDialog(
+          initialQuestions: parsedQuestions,
+          selectedLanguage: _selectedLanguage,
+          selectedTestType: _selectedQuestionType ?? '',
+          onSave: (updatedQuestions) {
+            if (_selectedQuestionType == 'MCQ') {
+              final questions = updatedQuestions.map((question) {
+                final lines = question['question']!.split('\n');
+                final options = <String, String>{};
+                for (var i = 1; i < lines.length; i++) {
+                  final optionParts = lines[i].split(': ');
+                  if (optionParts.length == 2) {
+                    options[optionParts[0]] = optionParts[1];
+                  }
+                }
+                return {
+                  'question': lines.first,
+                  'options': options,
+                  'correct_answer': question['answer'],
+                };
+              }).toList();
+              setState(() {
+                _aiResponse =
+                    '```json\n${json.encode({'questions': questions})}\n```';
+                _numberOfQuestions = updatedQuestions.length;
+                _parseGeneratedMcqs(_aiResponse);
+              });
+            } else {
+              final response = StringBuffer();
+              for (var i = 0; i < updatedQuestions.length; i++) {
+                response
+                    .writeln('${i + 1}. ${updatedQuestions[i]['question']}');
+                response.writeln('Answer: ${updatedQuestions[i]['answer']}');
+                response.writeln();
+              }
+              setState(() {
+                _aiResponse = response.toString();
+                _numberOfQuestions = updatedQuestions.length;
+                _parseGeneratedQuestions();
+              });
+            }
+          },
+        ),
+      ),
     );
   }
 

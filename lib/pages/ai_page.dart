@@ -26,6 +26,8 @@ class AIPage extends StatefulWidget {
 
 class _AIPageState extends State<AIPage>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  static const String _defaultVisionModel = 'gemini-3.8-flash';
+
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focusNode = FocusNode(); // Add FocusNode
   final ScrollController _scrollController = ScrollController();
@@ -67,10 +69,12 @@ class _AIPageState extends State<AIPage>
   String _imageModel = '';
   String _baseUrl = '';
   String _provider = 'google';
+  String? _googlePreviousInteractionId;
 
   // Available models from App Script
   List<AIModel> _availableModels = [];
   bool _modelsLoading = true;
+  String? _modelsError;
 
   // Image generation state
 
@@ -85,7 +89,7 @@ class _AIPageState extends State<AIPage>
         _initTts(); // Initialize TTS after tone settings are loaded
       }
     });
-    _fetchModels(); // Fetch available AI models from App Script
+    _fetchModels(forceRefresh: true); // Fetch the latest registry on page open
 
     _animationController = AnimationController(
       vsync: this,
@@ -213,6 +217,7 @@ class _AIPageState extends State<AIPage>
       _isShowingHistory = false;
       _currentChatIndex = null; // Ensure a new blank chat
       _isHistoryLoaded = false; // Reset flag
+      _googlePreviousInteractionId = null;
     });
     _loadChatHistory(); // Load history in the background
   }
@@ -226,6 +231,7 @@ class _AIPageState extends State<AIPage>
                 imagePath: msg.imagePath,
                 base64Image: msg.base64Image,
                 userImageBase64: msg.userImageBase64,
+                userImageMimeType: msg.userImageMimeType,
               ))
           .toList();
 
@@ -257,6 +263,7 @@ class _AIPageState extends State<AIPage>
       _speakingMessageIndex = null;
       _isShowingHistory = false; // Ensure we are on the current chat view
       _currentChatIndex = null; // Reset to null for a new chat
+      _googlePreviousInteractionId = null;
     });
     _scrollToBottom(); // Scroll to bottom for the new chat
   }
@@ -267,12 +274,14 @@ class _AIPageState extends State<AIPage>
     setState(() {
       _currentChatIndex = index; // Set the current chat index
       _messages.clear();
+      _googlePreviousInteractionId = null;
       _messages.addAll(_chatHistory[index].map((model) => ChatMessage(
             text: model.text,
             isUser: model.isUser,
             imagePath: model.imagePath,
             base64Image: model.base64Image,
             userImageBase64: model.userImageBase64,
+            userImageMimeType: model.userImageMimeType,
             onSpeak: (text) => _speak(text),
             onStop: _stop,
             isSpeaking: false,
@@ -302,34 +311,41 @@ class _AIPageState extends State<AIPage>
         _customTraits = [];
       }
       _textModel = prefs.getString('global_text_model') ?? '';
-      _imageModel = prefs.getString('global_image_model') ?? '';
+      final savedImageModel = prefs.getString('global_image_model');
+      _imageModel = savedImageModel == null ||
+              savedImageModel == 'gemini-2.5-flash' ||
+              savedImageModel == 'gemini-2.5-flash-lite' ||
+              savedImageModel == 'gemma-4-27b-it'
+          ? _defaultVisionModel
+          : savedImageModel;
       _baseUrl = prefs.getString('global_ai_base_url') ?? '';
       _provider = prefs.getString('global_ai_provider') ?? 'google';
     });
   }
 
-  Future<void> _fetchModels() async {
-    final models = await AIModelsService.fetchModels();
+  Future<void> _fetchModels({bool forceRefresh = false}) async {
+    final models =
+        await AIModelsService.fetchModels(forceRefresh: forceRefresh);
     if (!mounted) return;
     setState(() {
       _availableModels = models;
       _modelsLoading = false;
+      _modelsError = AIModelsService.lastError;
       if (models.isNotEmpty) {
         // Set defaults from fetched models if not already set
-        if (_textModel.isEmpty) {
-          final textModel = models.firstWhere(
-            (m) => m.type == 'text',
-            orElse: () => models.first,
-          );
-          _textModel = textModel.id;
-          _provider = textModel.provider;
+        if (_textModel.isEmpty ||
+            !models.any((m) => m.id == _textModel && m.supportsTextInput)) {
+          final textModels = models.where((m) => m.supportsTextInput).toList();
+          if (textModels.isNotEmpty) {
+            _textModel = textModels.first.id;
+            _provider = textModels.first.provider;
+          }
         }
-        if (_imageModel.isEmpty) {
-          final imageModel = models.firstWhere(
-            (m) => m.type == 'image',
-            orElse: () => models.first,
-          );
-          _imageModel = imageModel.id;
+        if (_imageModel.isEmpty ||
+            !models.any((m) => m.id == _imageModel && m.supportsImageInput)) {
+          final imageModels =
+              models.where((m) => m.supportsImageInput).toList();
+          if (imageModels.isNotEmpty) _imageModel = imageModels.first.id;
         }
         if (_baseUrl.isEmpty) {
           _baseUrl = AIModelsService.getBaseUrlSync(_provider);
@@ -341,13 +357,17 @@ class _AIPageState extends State<AIPage>
   void _showModelSelector() {
     final isImage = _selectedImage != null;
     final currentModel = isImage ? _imageModel : _textModel;
-    final availableModels = _availableModels.isNotEmpty
-        ? _availableModels
+    final requestedType = isImage ? 'image' : 'text';
+    final typedModels = requestedType == 'image'
+        ? _availableModels.where((model) => model.supportsImageInput).toList()
+        : _availableModels.where((model) => model.supportsTextInput).toList();
+    final availableModels = typedModels.isNotEmpty
+        ? typedModels
         : [
             AIModel(
               id: currentModel,
               provider: 'google',
-              type: 'text',
+              type: requestedType,
               displayName: currentModel,
               description: 'Current model',
             ),
@@ -408,6 +428,7 @@ class _AIPageState extends State<AIPage>
                           setState(() {
                             _availableModels = models;
                             _modelsLoading = false;
+                            _modelsError = AIModelsService.lastError;
                           });
                         },
                       ),
@@ -450,6 +471,9 @@ class _AIPageState extends State<AIPage>
                           child: ListTile(
                             onTap: () {
                               setState(() {
+                                if (model.id != currentModel) {
+                                  _googlePreviousInteractionId = null;
+                                }
                                 if (isImage) {
                                   _imageModel = model.id;
                                 } else {
@@ -491,6 +515,19 @@ class _AIPageState extends State<AIPage>
                           ),
                         );
                       },
+                    ),
+                  ),
+                if (!_modelsLoading &&
+                    _availableModels.isEmpty &&
+                    _modelsError != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                    child: Text(
+                      _modelsError!,
+                      style: TextStyle(
+                        color: Theme.of(ctx).colorScheme.error,
+                        fontSize: 12,
+                      ),
                     ),
                   ),
                 const SizedBox(height: 16),
@@ -580,30 +617,121 @@ class _AIPageState extends State<AIPage>
     }
   }
 
-  Future<void> _sendMessage() async {
-    final messageText = _controller.text;
-    if (messageText.isEmpty && _selectedImage == null) return;
+  String _mimeTypeForPath(String path) {
+    final extension = path.split('?').first.split('.').last.toLowerCase();
+    switch (extension) {
+      case 'png':
+        return 'image/png';
+      case 'webp':
+        return 'image/webp';
+      case 'gif':
+        return 'image/gif';
+      case 'bmp':
+        return 'image/bmp';
+      case 'heic':
+        return 'image/heic';
+      case 'heif':
+        return 'image/heif';
+      case 'jpg':
+      case 'jpeg':
+        return 'image/jpeg';
+      default:
+        return 'image/jpeg';
+    }
+  }
 
-    _controller.clear();
+  String _mimeTypeForMessage(ChatMessage message) {
+    return message.userImageMimeType ??
+        _mimeTypeForPath(message.imagePath ?? '');
+  }
+
+  String? _interactionText(dynamic response) {
+    if (response is! Map<String, dynamic>) return null;
+    final outputText = response['output_text'];
+    if (outputText is String && outputText.trim().isNotEmpty) {
+      return outputText.trim();
+    }
+
+    final steps = response['steps'];
+    if (steps is! List) return null;
+    final text = StringBuffer();
+    for (final step in steps) {
+      if (step is! Map<String, dynamic> || step['type'] != 'model_output') {
+        continue;
+      }
+      final content = step['content'];
+      if (content is List) {
+        for (final part in content) {
+          if (part is Map<String, dynamic> && part['text'] is String) {
+            text.write(part['text']);
+          }
+        }
+      }
+    }
+    final result = text.toString().trim();
+    return result.isEmpty ? null : result;
+  }
+
+  Future<void> _retryLastMessage() async {
+    if (_isLoading) return;
+
+    final errorIndex = _messages.lastIndexWhere((message) => message.isError);
+    if (errorIndex < 0 || errorIndex != _messages.length - 1) return;
+
+    ChatMessage? userMessage;
+    for (var index = errorIndex - 1; index >= 0; index--) {
+      if (_messages[index].isUser) {
+        userMessage = _messages[index];
+        break;
+      }
+    }
+    if (userMessage == null) return;
+
     setState(() {
-      if (_selectedImage != null) {
-        // Encode image once here
-        final bytes = File(_selectedImage!.path)
-            .readAsBytesSync(); // Synchronous read for immediate use
-        final base64EncodedImage = base64Encode(bytes);
+      _messages.removeRange(errorIndex, _messages.length);
+    });
+    await _sendMessage(retryMessage: userMessage);
+  }
 
+  Future<void> _sendMessage({ChatMessage? retryMessage}) async {
+    final isRetry = retryMessage != null;
+    final messageText =
+        isRetry ? retryMessage.text.trim() : _controller.text.trim();
+    final selectedImage = isRetry ? null : _selectedImage;
+    if (!isRetry && messageText.isEmpty && selectedImage == null) return;
+
+    final imageBase64 = isRetry
+        ? retryMessage.userImageBase64
+        : selectedImage == null
+            ? null
+            : base64Encode(await selectedImage.readAsBytes());
+    final imageMimeType = isRetry
+        ? retryMessage.userImageMimeType ??
+            (retryMessage.imagePath == null
+                ? null
+                : _mimeTypeForPath(retryMessage.imagePath!))
+        : selectedImage == null
+            ? null
+            : selectedImage.mimeType ?? _mimeTypeForPath(selectedImage.path);
+    final prompt = !isRetry && selectedImage != null && messageText.isEmpty
+        ? 'Describe this image and explain the important details.'
+        : messageText;
+
+    if (!isRetry) _controller.clear();
+    setState(() {
+      if (!isRetry && selectedImage != null) {
         _messages.add(ChatMessage(
-            text: 'Image attached',
+            text: prompt,
             isUser: true,
-            imagePath: _selectedImage!.path, // Keep for display
-            userImageBase64: base64EncodedImage, // Store base64 here
+            imagePath: selectedImage.path,
+            userImageBase64: imageBase64,
+            userImageMimeType: imageMimeType,
             onSpeak: (text) => _speak(text),
             onStop: _stop,
             isSpeaking: false));
-      }
-      if (messageText.isNotEmpty) {
+      } else if (!isRetry) {
         _messages.add(ChatMessage(
-            text: messageText,
+            text: prompt,
             isUser: true,
             onSpeak: (text) => _speak(text),
             onStop: _stop,
@@ -615,8 +743,14 @@ class _AIPageState extends State<AIPage>
     _scrollToBottom();
 
     try {
-      final bool wantsImage = _selectedImage != null;
-      final String primaryId = wantsImage ? _imageModel : _textModel;
+      final bool wantsImage = isRetry
+          ? retryMessage.userImageBase64 != null ||
+              retryMessage.imagePath != null
+          : selectedImage != null;
+      final String configuredModel = wantsImage ? _imageModel : _textModel;
+      final String primaryId = configuredModel.trim().isEmpty
+          ? _defaultVisionModel
+          : configuredModel;
       final String primaryType = wantsImage ? 'image' : 'text';
 
       // The selected row may not be in the fetched list (a custom model, or a
@@ -642,7 +776,10 @@ class _AIPageState extends State<AIPage>
 
       addCandidate(primary);
       for (final model in _availableModels) {
-        if (model.type == primaryType) addCandidate(model);
+        if ((wantsImage && model.supportsImageInput) ||
+            (!wantsImage && model.supportsTextInput)) {
+          addCandidate(model);
+        }
       }
       if (candidates.isEmpty) {
         throw Exception(
@@ -656,6 +793,7 @@ class _AIPageState extends State<AIPage>
       var sawAuthFailure = false;
       var sawRateLimit = false;
       var sawTimeout = false;
+      String? lastProviderError;
 
       for (final candidate in candidates) {
         final model = candidate.id;
@@ -681,14 +819,18 @@ class _AIPageState extends State<AIPage>
           }
 
           final bool isGoogle = provider == 'google';
+          final normalizedModel = model.replaceFirst(RegExp(r'^models/'), '');
           final url = isGoogle
-              ? Uri.parse('$cleanUrl/models/$model:generateContent?key=$apiKey')
+              ? Uri.parse('$cleanUrl/interactions')
               : (cleanUrl.endsWith('/chat/completions')
                   ? Uri.parse(cleanUrl)
                   : Uri.parse('$cleanUrl/chat/completions'));
 
           Map<String, String> headers = {'Content-Type': 'application/json'};
-          if (!isGoogle) {
+          if (isGoogle) {
+            headers['x-goog-api-key'] = apiKey;
+            headers['Api-Revision'] = '2026-05-20';
+          } else {
             headers['Authorization'] = 'Bearer $apiKey';
             if (provider == 'openrouter') {
               headers['HTTP-Referer'] =
@@ -700,7 +842,6 @@ class _AIPageState extends State<AIPage>
           dynamic body;
 
           if (isGoogle) {
-            List<Map<String, dynamic>> contents = [];
             String personaPrompt = "You are a real human being.";
             if (_toneName.isNotEmpty) {
               personaPrompt += " Your name is $_toneName.";
@@ -727,43 +868,35 @@ class _AIPageState extends State<AIPage>
               }
             }
 
-            contents.add({
-              "role": "user",
-              "parts": [
-                {"text": personaPrompt}
-              ]
-            });
-            contents.add({
-              "role": "model",
-              "parts": [
-                {"text": "Understood. I will help you."}
-              ]
-            });
-
-            for (var msg in _messages) {
-              List<Map<String, dynamic>> msgParts = [];
-              msgParts.add({"text": msg.text});
-              if (msg.userImageBase64 != null) {
-                msgParts.add({
-                  "inline_data": {
-                    "mime_type": "image/jpeg",
-                    "data": msg.userImageBase64
-                  }
-                });
-              } else if (msg.imagePath != null) {
-                final bytes = await File(msg.imagePath!).readAsBytes();
-                final base64Image = base64Encode(bytes);
-                msgParts.add({
-                  "inline_data": {
-                    "mime_type": "image/jpeg",
-                    "data": base64Image
-                  }
-                });
-              }
-              contents.add(
-                  {"role": msg.isUser ? "user" : "model", "parts": msgParts});
+            final latestUserMessage =
+                _messages.lastWhere((message) => message.isUser);
+            final input = <Map<String, dynamic>>[
+              {"type": "text", "text": latestUserMessage.text},
+            ];
+            if (latestUserMessage.userImageBase64 != null) {
+              input.add({
+                "type": "image",
+                "data": latestUserMessage.userImageBase64,
+                "mime_type": _mimeTypeForMessage(latestUserMessage),
+              });
+            } else if (latestUserMessage.imagePath != null) {
+              final bytes =
+                  await File(latestUserMessage.imagePath!).readAsBytes();
+              input.add({
+                "type": "image",
+                "data": base64Encode(bytes),
+                "mime_type": _mimeTypeForMessage(latestUserMessage),
+              });
             }
-            body = {"contents": contents};
+            body = {
+              "model": normalizedModel,
+              "input": input,
+              "system_instruction": personaPrompt,
+              "store": true,
+            };
+            if (_googlePreviousInteractionId != null) {
+              body["previous_interaction_id"] = _googlePreviousInteractionId;
+            }
           } else {
             // OpenAI / OpenRouter format
             List<Map<String, dynamic>> messages = [];
@@ -810,7 +943,9 @@ class _AIPageState extends State<AIPage>
                     {"type": "text", "text": msg.text},
                     {
                       "type": "image_url",
-                      "image_url": {"url": "data:image/jpeg;base64,$b64"}
+                      "image_url": {
+                        "url": "data:${_mimeTypeForMessage(msg)};base64,$b64"
+                      }
                     }
                   ]
                 });
@@ -845,6 +980,16 @@ class _AIPageState extends State<AIPage>
             }
             debugPrint(
                 'Model $model ($provider) failed with ${response.statusCode}');
+            try {
+              final errorJson = json.decode(response.body);
+              final message = errorJson['error']?['message'];
+              if (message is String && message.trim().isNotEmpty) {
+                lastProviderError = message.trim();
+              }
+            } catch (_) {
+              // Keep the generic status-code error when the provider response
+              // is not JSON.
+            }
           }
         } on TimeoutException {
           sawTimeout = true;
@@ -857,7 +1002,22 @@ class _AIPageState extends State<AIPage>
       if (finalResponse != null && finalResponse.statusCode == 200) {
         final String decodedBody = utf8.decode(finalResponse.bodyBytes);
         final jsonResponse = json.decode(decodedBody);
-        if (jsonResponse['candidates'] != null &&
+        if (usedProvider == 'google') {
+          final reply = _interactionText(jsonResponse);
+          if (reply == null) throw Exception('Google returned no text output.');
+          if (!mounted) return;
+          setState(() {
+            _messages.add(ChatMessage(
+                text: reply,
+                isUser: false,
+                onSpeak: (text) => _speak(text),
+                onStop: _stop,
+                isSpeaking: false));
+            _googlePreviousInteractionId = jsonResponse['id'] as String?;
+            _rememberUsedModel(usedModel, usedProvider);
+          });
+          await _saveCurrentChat();
+        } else if (jsonResponse['candidates'] != null &&
             jsonResponse['candidates'].isNotEmpty) {
           final reply =
               jsonResponse['candidates'][0]['content']['parts'][0]['text'];
@@ -908,6 +1068,9 @@ class _AIPageState extends State<AIPage>
           throw Exception(
               'No API key is configured. Open AI Model Settings and add your API key.');
         }
+        if (lastProviderError != null) {
+          throw Exception(lastProviderError);
+        }
         throw Exception(
             'Failed to get a response from any model. Please check your connection or API key.');
       }
@@ -918,8 +1081,12 @@ class _AIPageState extends State<AIPage>
           ? rawError.replaceAll('Exception: ', '')
           : 'Something went wrong! $e';
       setState(() {
-        _messages
-            .add(ChatMessage(text: errorText, isUser: false, isError: true));
+        _messages.add(ChatMessage(
+          text: errorText,
+          isUser: false,
+          isError: true,
+          onRetry: _retryLastMessage,
+        ));
       });
       if (errorText.contains('API key')) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1052,6 +1219,8 @@ class _AIPageState extends State<AIPage>
                         padding: const EdgeInsets.all(12.0),
                         itemBuilder: (context, index) {
                           final message = _messages[index];
+                          final canRetry =
+                              message.isError && index == _messages.length - 1;
                           return ChatMessage(
                             key: ValueKey(message.hashCode), // Add a unique key
                             text: message.text,
@@ -1060,6 +1229,7 @@ class _AIPageState extends State<AIPage>
                             generatedImageUrls: message.generatedImageUrls,
                             base64Image: message.base64Image,
                             showLoader: message.showLoader,
+                            onRetry: canRetry ? message.onRetry : null,
                             canSpeak: _ttsAvailable,
                             onSpeak: (text) async {
                               if (_speakingMessageIndex == index) {
@@ -1254,7 +1424,9 @@ class ChatMessage extends StatelessWidget {
   final Function()? onStop;
   final bool isSpeaking;
   final String? userImageBase64; // New field for user's base64 image
+  final String? userImageMimeType;
   final bool isError; // New field for error messages
+  final VoidCallback? onRetry;
   final bool canSpeak;
 
   const ChatMessage({
@@ -1269,7 +1441,9 @@ class ChatMessage extends StatelessWidget {
     this.onStop,
     this.isSpeaking = false,
     this.userImageBase64, // Initialize new field
+    this.userImageMimeType,
     this.isError = false, // Initialize new field
+    this.onRetry,
     this.canSpeak = true,
   });
 
@@ -1562,6 +1736,19 @@ class ChatMessage extends StatelessWidget {
                           onSpeak?.call(text);
                         }
                       },
+                    ),
+                  ),
+                if (isError && onRetry != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: OutlinedButton.icon(
+                      onPressed: onRetry,
+                      icon: const Icon(Icons.refresh, size: 17),
+                      label: const Text('Try again'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.red.shade900,
+                        side: BorderSide(color: Colors.red.shade300),
+                      ),
                     ),
                   ),
               ],

@@ -13,6 +13,8 @@ class AIModelSettingsPage extends StatefulWidget {
 
 class _AIModelSettingsPageState extends State<AIModelSettingsPage>
     with TickerProviderStateMixin {
+  static const String _defaultModel = 'gemini-3.8-flash';
+
   String? _textModel;
   String? _imageModel;
   String _provider = 'google';
@@ -28,6 +30,7 @@ class _AIModelSettingsPageState extends State<AIModelSettingsPage>
   List<AIModel> _openAIModels = [];
   final Map<String, String> _providerBaseUrls = {};
   bool _modelsLoading = true;
+  String? _modelsError;
 
   List<String> _customModels = [];
 
@@ -64,6 +67,7 @@ class _AIModelSettingsPageState extends State<AIModelSettingsPage>
           models.where((m) => m.provider == 'openrouter').toList();
       _openAIModels = models.where((m) => m.provider == 'openai').toList();
       _modelsLoading = false;
+      _modelsError = AIModelsService.lastError;
     });
   }
 
@@ -86,10 +90,14 @@ class _AIModelSettingsPageState extends State<AIModelSettingsPage>
       _textModel = prefs.getString('global_text_model') ??
           prefs.getString('global_selected_model') ??
           prefs.getString('selected_model') ??
-          'gemini-3.8-flash';
-      _imageModel = prefs.getString('global_image_model') ??
-          prefs.getString('global_selected_model') ??
-          'gemini-2.5-flash';
+          _defaultModel;
+      final savedImageModel = prefs.getString('global_image_model');
+      _imageModel = savedImageModel == null ||
+              savedImageModel == 'gemini-2.5-flash' ||
+              savedImageModel == 'gemini-2.5-flash-lite' ||
+              savedImageModel == 'gemma-4-27b-it'
+          ? _defaultModel
+          : savedImageModel;
       _baseUrlController.text = prefs.getString('global_ai_base_url') ??
           'https://generativelanguage.googleapis.com/v1beta';
     });
@@ -97,13 +105,13 @@ class _AIModelSettingsPageState extends State<AIModelSettingsPage>
 
   Future<void> _saveSettings() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('global_text_model', _textModel ?? 'gemini-3.8-flash');
-    await prefs.setString('global_image_model', _imageModel ?? 'gemini-2.5-flash');
+    await prefs.setString('global_text_model', _textModel ?? _defaultModel);
+    await prefs.setString('global_image_model', _imageModel ?? _defaultModel);
     await prefs.setString('global_ai_base_url', _baseUrlController.text.trim());
     await prefs.setStringList('custom_ai_models', _customModels);
     await prefs.setString('global_ai_provider', _provider);
-    await prefs.setString('global_selected_model', _textModel ?? 'gemini-3.8-flash');
-    await prefs.setString('selected_model', _textModel ?? 'gemini-3.8-flash');
+    await prefs.setString('global_selected_model', _textModel ?? _defaultModel);
+    await prefs.setString('selected_model', _textModel ?? _defaultModel);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -255,9 +263,14 @@ class _AIModelSettingsPageState extends State<AIModelSettingsPage>
           final base = _providerBaseUrls[value];
           if (base != null) _baseUrlController.text = base;
           final models = _currentProviderModels;
-          if (models.isNotEmpty) {
-            _textModel = models.first.id;
-            _imageModel = models.first.id;
+          final textModels = models.where((m) => m.supportsTextInput).toList();
+          final imageModels =
+              models.where((m) => m.supportsImageInput).toList();
+          if (textModels.isNotEmpty) {
+            _textModel = textModels.first.id;
+          }
+          if (imageModels.isNotEmpty) {
+            _imageModel = imageModels.first.id;
           }
         });
       },
@@ -283,13 +296,22 @@ class _AIModelSettingsPageState extends State<AIModelSettingsPage>
             child: Padding(
           padding: EdgeInsets.all(24),
           child: CircularProgressIndicator(),
-            ))
+        ))
       else ...[
-        _modelDropdown('Text Model', Icons.text_fields, _textModel, (v) {
+        if (_modelsError != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              _modelsError!,
+              style: TextStyle(color: cs.error, fontSize: 12),
+            ),
+          ),
+        _modelDropdown('Text Model', Icons.text_fields, _textModel, 'text',
+            (v) {
           setState(() => _textModel = v);
         }, cs),
         const SizedBox(height: 12),
-        _modelDropdown('Image Model', Icons.image, _imageModel, (v) {
+        _modelDropdown('Image Model', Icons.image, _imageModel, 'image', (v) {
           setState(() => _imageModel = v);
         }, cs),
         const SizedBox(height: 16),
@@ -298,9 +320,13 @@ class _AIModelSettingsPageState extends State<AIModelSettingsPage>
     ]);
   }
 
-  Widget _modelDropdown(String label, IconData icon, String? value,
+  Widget _modelDropdown(String label, IconData icon, String? value, String type,
       ValueChanged<String?> onChanged, ColorScheme cs) {
-    final models = _currentProviderModels;
+    final typedModels = type == 'image'
+        ? _currentProviderModels.where((m) => m.supportsImageInput).toList()
+        : _currentProviderModels.where((m) => m.supportsTextInput).toList();
+    final models =
+        typedModels.isNotEmpty ? typedModels : _currentProviderModels;
     final effectiveValue = models.any((m) => m.id == value) ? value : null;
 
     return Container(
@@ -361,8 +387,7 @@ class _AIModelSettingsPageState extends State<AIModelSettingsPage>
             children: _customModels
                 .map((m) => Chip(
                       label: Text(m),
-                      onDeleted: () =>
-                          setState(() => _customModels.remove(m)),
+                      onDeleted: () => setState(() => _customModels.remove(m)),
                       backgroundColor: cs.surfaceContainerHighest,
                     ))
                 .toList(),
@@ -383,8 +408,7 @@ class _AIModelSettingsPageState extends State<AIModelSettingsPage>
         decoration: InputDecoration(
           labelText: 'Base URL',
           prefixIcon: Icon(Icons.link, color: cs.primary),
-          border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12)),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
         ),
       ),
       const SizedBox(height: 12),
@@ -396,8 +420,8 @@ class _AIModelSettingsPageState extends State<AIModelSettingsPage>
           label: const Text('Manage API Key'),
           style: OutlinedButton.styleFrom(
             padding: const EdgeInsets.symmetric(vertical: 14),
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           ),
         ),
       ),
@@ -411,7 +435,8 @@ class _AIModelSettingsPageState extends State<AIModelSettingsPage>
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(16),
-          gradient: LinearGradient(colors: [cs.primary, cs.primary.withAlpha(204)]),
+          gradient:
+              LinearGradient(colors: [cs.primary, cs.primary.withAlpha(204)]),
           boxShadow: [
             BoxShadow(
               color: cs.primary.withAlpha(77),
@@ -425,8 +450,8 @@ class _AIModelSettingsPageState extends State<AIModelSettingsPage>
           style: ElevatedButton.styleFrom(
             backgroundColor: Colors.transparent,
             shadowColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           ),
           child: const Text('Save Preferences',
               style: TextStyle(
@@ -445,10 +470,7 @@ class _AIModelSettingsPageState extends State<AIModelSettingsPage>
         color: Theme.of(context).colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-            color: Theme.of(context)
-                .colorScheme
-                .outlineVariant
-                .withAlpha(128)),
+            color: Theme.of(context).colorScheme.outlineVariant.withAlpha(128)),
       ),
       padding: const EdgeInsets.all(20),
       child: Column(

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:pi_qbank/pages/exam_paper_builder_page.dart';
 import 'package:pi_qbank/pages/highschool_qpaper_generator_page.dart';
 import 'package:pi_qbank/widgets/custom_app_bar.dart';
-import 'package:pi_qbank/pages/prepare_short_test_page.dart';
 import 'package:pi_qbank/pages/question_generator_page.dart';
 import 'package:pi_qbank/pages/newspaper_list_page.dart';
 import 'package:pi_qbank/pages/notes_remainder_page.dart';
@@ -38,20 +37,6 @@ class _ToolsPageState extends State<ToolsPage> {
   void _initializeToolItems() {
     _toolItems = [
       ToolItem(
-        icon: Icons.assignment_outlined,
-        title: 'Short Test',
-        description: 'Create quick assessments',
-        accentColor: Colors.blue,
-        onTap: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (context) => const PrepareShortTestPage(),
-            ),
-          );
-        },
-      ),
-      ToolItem(
         icon: Icons.menu_book_outlined,
         title: 'Reading Progress',
         description: 'Track pages in your physical books',
@@ -81,8 +66,8 @@ class _ToolsPageState extends State<ToolsPage> {
       ),
       ToolItem(
         icon: Icons.text_fields_outlined,
-        title: 'Question Generator',
-        description: 'Create short & broad questions',
+        title: 'Question Generator & Test',
+        description: 'Generate, read, or take tests',
         accentColor: Colors.purple,
         onTap: () {
           Navigator.push(
