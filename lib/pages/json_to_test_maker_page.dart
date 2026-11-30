@@ -11,12 +11,15 @@ import 'package:pi_qbank/pages/short_question_page.dart';
 import 'package:pi_qbank/services/test_share_service.dart';
 import 'package:pi_qbank/utils/ai_test_prompt.dart';
 import 'package:pi_qbank/utils/test_json.dart';
-import 'package:pi_qbank/utils/test_samples.dart';
 import 'package:pi_qbank/widgets/custom_app_bar.dart';
 import 'package:share_plus/share_plus.dart';
 
 class JsonToTestMakerPage extends StatefulWidget {
-  const JsonToTestMakerPage({super.key});
+  const JsonToTestMakerPage({super.key, this.embedded = false});
+
+  /// When true the page is hosted inside the combined question hub, which
+  /// supplies the app bar.
+  final bool embedded;
 
   @override
   State<JsonToTestMakerPage> createState() => _JsonToTestMakerPageState();
@@ -409,16 +412,6 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
     _showInfo('JSON formatted and normalized.');
   }
 
-  void _loadSample() {
-    final sample = sampleTestJson(_testType, _selectedLanguage);
-    _jsonController.value = TextEditingValue(
-      text: sample,
-      selection: TextSelection.collapsed(offset: sample.length),
-    );
-    setState(() {});
-    _showInfo('Sample ${_testType.label} JSON loaded.');
-  }
-
   void _buildTest() {
     if (_hasRangeWarning) {
       _showError(
@@ -766,16 +759,18 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.grey.shade50,
-      appBar: CustomAppBar(
-        title: 'JSON to Test Maker',
-        centerTitle: true,
-      ),
+      appBar: widget.embedded
+          ? null
+          : const CustomAppBar(
+              title: 'JSON to Test Maker',
+              centerTitle: true,
+            ),
       body: FadeTransition(
         opacity: _fadeAnimation,
         child: SlideTransition(
           position: _slideAnimation,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20.0),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 20),
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 900),
@@ -783,13 +778,13 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _buildHeader(),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 12),
                     _buildConfigSection(),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 12),
                     _buildInstructionSection(),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 12),
                     _buildInputSection(),
-                    const SizedBox(height: 32),
+                    const SizedBox(height: 14),
                     _buildActionButton(),
                   ],
                 ),
@@ -804,12 +799,13 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
   BoxDecoration _cardDecoration() {
     return BoxDecoration(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: const Color(0xFFE7EAF3)),
       boxShadow: [
         BoxShadow(
-          color: Colors.black.withOpacity(0.05),
-          blurRadius: 15,
-          offset: const Offset(0, 5),
+          color: const Color(0x0A0F172A),
+          blurRadius: 10,
+          offset: const Offset(0, 4),
         ),
       ],
     );
@@ -817,45 +813,62 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
 
   Widget _buildHeader() {
     return Container(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Colors.teal.shade600, Colors.teal.shade800],
+        gradient: const LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [Color(0xFF0F766E), Color(0xFF115E59)],
         ),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.teal.withOpacity(0.3),
-            blurRadius: 15,
-            offset: const Offset(0, 8),
+            color: Colors.teal.withOpacity(0.2),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
-      child: Column(
+      child: Row(
         children: [
-          const Icon(Icons.code_outlined, size: 48, color: Colors.white),
-          const SizedBox(height: 16),
-          const Text(
-            'JSON to Test Maker',
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.16),
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: const Icon(
+              Icons.code_rounded,
               color: Colors.white,
+              size: 19,
             ),
-            textAlign: TextAlign.center,
           ),
-          const SizedBox(height: 8),
-          Text(
-            'Add an image, send the instruction to your AI app, then paste '
-            'the JSON it returns to start a test.',
-            style: TextStyle(
-              fontSize: 14,
-              color: Colors.white.withOpacity(0.9),
-              height: 1.4,
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'JSON to Test Maker',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Add an image, paste the JSON, start a test',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: Colors.white.withOpacity(0.82),
+                  ),
+                ),
+              ],
             ),
-            textAlign: TextAlign.center,
           ),
         ],
       ),
@@ -864,7 +877,7 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
 
   Widget _buildConfigSection() {
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(14),
       decoration: _cardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -874,7 +887,7 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
             'Configure Test Type & Timing',
             Icons.tune_outlined,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
           _buildDropdown(
             label: 'Test Type',
             icon: Icons.quiz_outlined,
@@ -887,7 +900,7 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
               setState(() => _selectedTestType = value);
             },
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
           _buildDropdown(
             label: 'Language',
             icon: Icons.language_outlined,
@@ -898,7 +911,7 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
               setState(() => _selectedLanguage = value);
             },
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
           Row(
             children: [
               Expanded(
@@ -909,7 +922,7 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
                   onChanged: (_) => setState(() {}),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: _buildNumberInput(
                   label: 'Duration (1–180 min)',
@@ -921,10 +934,10 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
             ],
           ),
           if (_hasRangeWarning) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Text(
               'Questions must be 1–100 and duration 1–180 minutes.',
-              style: TextStyle(fontSize: 12, color: Colors.orange.shade800),
+              style: TextStyle(fontSize: 11.5, color: Colors.orange.shade800),
             ),
           ],
         ],
@@ -949,15 +962,15 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
               child: Text(
                 label,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
               ),
             ),
           ],
         ),
         const SizedBox(height: 4),
         Container(
-          height: 48,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          height: 42,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
             color: Colors.grey.shade50,
             borderRadius: BorderRadius.circular(12),
@@ -995,16 +1008,16 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
             const SizedBox(width: 6),
             Text(
               label,
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+              style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
             ),
           ],
         ),
         const SizedBox(height: 4),
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           decoration: BoxDecoration(
             color: Colors.grey.shade50,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(11),
             border: Border.all(color: Colors.grey.shade200),
           ),
           child: DropdownButtonHideUnderline(
@@ -1034,44 +1047,44 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
 
   Widget _buildInstructionSection() {
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(14),
       decoration: _cardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildStepTitle(2, 'Add Images & Send to AI', Icons.send_outlined),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           _buildImagePickerCard(),
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
           const Text(
             'Add an image above if you want to attach one. Copy the '
             'instruction, or use Share to send the selected images and the '
             'instruction together to an AI app.',
-            style: TextStyle(fontSize: 14, color: Colors.black87),
+            style: TextStyle(fontSize: 12, color: Colors.black87),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
           Row(
             children: [
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: _copyInstruction,
-                  icon: const Icon(Icons.copy_outlined, size: 18),
+                  icon: const Icon(Icons.copy_outlined, size: 16),
                   label: const Text('Copy'),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.teal.shade700,
                     side: BorderSide(color: Colors.teal.shade300),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
                     ),
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Expanded(
                 child: ElevatedButton.icon(
                   onPressed: _shareInstruction,
-                  icon: const Icon(Icons.share_outlined, size: 18),
+                  icon: const Icon(Icons.share_outlined, size: 16),
                   label: Text(
                     _selectedImages.isEmpty
                         ? 'Share'
@@ -1083,7 +1096,7 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.indigo.shade600,
                     foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
                     ),
@@ -1093,11 +1106,11 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
             ],
           ),
           if (_selectedImages.isNotEmpty) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Text(
               'The selected images will be attached when you tap Share. '
               'Choose Gemini, ChatGPT, or another AI app from the share sheet.',
-              style: TextStyle(fontSize: 12, color: Colors.green.shade700),
+              style: TextStyle(fontSize: 11.5, color: Colors.green.shade700),
             ),
           ],
         ],
@@ -1285,17 +1298,17 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
     final status = _jsonStatus();
 
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(14),
       decoration: _cardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildStepTitle(3, 'Paste JSON', Icons.content_paste_outlined),
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
           TextField(
             controller: _jsonController,
-            minLines: 6,
-            maxLines: 12,
+            minLines: 4,
+            maxLines: 8,
             keyboardType: TextInputType.multiline,
             textInputAction: TextInputAction.newline,
             autocorrect: false,
@@ -1306,47 +1319,39 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
               fillColor: Colors.grey.shade50,
               filled: true,
               border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(11),
                 borderSide: BorderSide(color: Colors.grey.shade300),
               ),
               enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(11),
                 borderSide: BorderSide(color: Colors.grey.shade300),
               ),
               focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(11),
                 borderSide: BorderSide(color: Colors.teal.shade400, width: 2),
               ),
             ),
-            style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           _buildJsonStatus(status),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Wrap(
             alignment: WrapAlignment.end,
-            spacing: 8,
-            runSpacing: 4,
+            spacing: 4,
+            runSpacing: 2,
             children: [
               TextButton.icon(
                 onPressed: _pasteFromClipboard,
-                icon: const Icon(Icons.paste_outlined, size: 18),
+                icon: const Icon(Icons.paste_outlined, size: 16),
                 label: const Text('Paste'),
                 style: TextButton.styleFrom(
                   foregroundColor: Colors.teal.shade600,
                 ),
               ),
               TextButton.icon(
-                onPressed: _loadSample,
-                icon: const Icon(Icons.description_outlined, size: 18),
-                label: const Text('Sample'),
-                style: TextButton.styleFrom(
-                  foregroundColor: Colors.blueGrey.shade600,
-                ),
-              ),
-              TextButton.icon(
                 onPressed: _formatJson,
-                icon: const Icon(Icons.format_align_left, size: 18),
+                icon: const Icon(Icons.format_align_left, size: 16),
                 label: const Text('Format'),
                 style: TextButton.styleFrom(
                   foregroundColor: Colors.indigo.shade600,
@@ -1354,7 +1359,7 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
               ),
               TextButton.icon(
                 onPressed: _clearJson,
-                icon: const Icon(Icons.clear_all, size: 18),
+                icon: const Icon(Icons.clear_all, size: 16),
                 label: const Text('Clear'),
                 style: TextButton.styleFrom(
                   foregroundColor: Colors.red.shade600,
@@ -1413,8 +1418,8 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
     return Row(
       children: [
         Container(
-          width: 32,
-          height: 32,
+          width: 26,
+          height: 26,
           decoration: BoxDecoration(
             color: Colors.teal.shade50,
             shape: BoxShape.circle,
@@ -1424,25 +1429,25 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
             child: Text(
               '$step',
               style: TextStyle(
-                fontSize: 16,
+                fontSize: 11,
                 fontWeight: FontWeight.bold,
                 color: Colors.teal.shade700,
               ),
             ),
           ),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 9),
         Expanded(
           child: Text(
             title,
             style: const TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: Colors.black87,
+              fontSize: 14.5,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF0F172A),
             ),
           ),
         ),
-        Icon(icon, color: Colors.teal.shade400, size: 24),
+        Icon(icon, color: Colors.teal.shade400, size: 18),
       ],
     );
   }

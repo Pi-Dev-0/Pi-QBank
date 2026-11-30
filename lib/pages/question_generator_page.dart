@@ -2098,6 +2098,54 @@ Respond in the following JSON format:
     );
   }
 
+  /// Resolve the option key that holds the correct answer.
+  ///
+  /// AI output is inconsistent: it may store "B", "খ", the option text, or a
+  /// digit. The Read view needs one key it can compare with every option tile.
+  String _correctMcqOptionKey(Map<String, dynamic> mcq) {
+    final rawOptions = mcq['options'];
+    if (rawOptions is! Map || rawOptions.isEmpty) return '';
+
+    final entries = rawOptions.entries.toList();
+    final raw = (mcq['correct_answer'] ?? '').toString().trim();
+    if (raw.isEmpty) return '';
+
+    for (final entry in entries) {
+      if (entry.key.toString().trim() == raw) return entry.key.toString();
+    }
+
+    const banglaLabels = ['ক', 'খ', 'গ', 'ঘ', 'ঙ'];
+    final upper = raw.toUpperCase();
+    for (var i = 0; i < entries.length; i++) {
+      final english = String.fromCharCode(65 + i);
+      final bangla = i < banglaLabels.length ? banglaLabels[i] : '${i + 1}';
+      if (upper == english ||
+          raw == bangla ||
+          upper.startsWith('$english)') ||
+          upper.startsWith('$english.') ||
+          raw.startsWith('$bangla)') ||
+          raw.startsWith('$bangla.')) {
+        return entries[i].key.toString();
+      }
+    }
+
+    for (final entry in entries) {
+      if (entry.value.toString().trim() == raw) return entry.key.toString();
+    }
+
+    var digits = raw;
+    const bengaliDigits = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+    for (var i = 0; i < bengaliDigits.length; i++) {
+      digits = digits.replaceAll(bengaliDigits[i], i.toString());
+    }
+    final number = int.tryParse(digits);
+    if (number != null && number >= 1 && number <= entries.length) {
+      return entries[number - 1].key.toString();
+    }
+
+    return '';
+  }
+
   Widget _buildMCQResponseSection() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2140,9 +2188,7 @@ Respond in the following JSON format:
             final options = rawOptions is Map
                 ? Map<String, dynamic>.from(rawOptions)
                 : <String, dynamic>{};
-            final correctAnswerKey = mcq['correct_answer']?.toString() ?? '';
-            final correctAnswerText =
-                options[correctAnswerKey]?.toString() ?? 'Not available';
+            final correctKey = _correctMcqOptionKey(mcq);
             final isAnswerVisible = _answerVisibility[index] ?? false;
 
             return Container(
@@ -2242,13 +2288,53 @@ Respond in the following JSON format:
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: options.entries.map((option) {
+                        final isCorrect = isAnswerVisible &&
+                            option.key.toString() == correctKey;
                         return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4.0),
-                          child: Text(
-                            '${option.key}. ${option.value ?? ''}',
-                            style: TextStyle(
-                              fontSize: 15,
-                              color: Colors.grey.shade800,
+                          padding: const EdgeInsets.symmetric(vertical: 3),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 150),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 6,
+                            ),
+                            decoration: isCorrect
+                                ? BoxDecoration(
+                                    color: const Color(0xFFECFDF5),
+                                    borderRadius: BorderRadius.circular(9),
+                                    border: Border.all(
+                                      color: const Color(0xFFA7F3D0),
+                                    ),
+                                  )
+                                : null,
+                            child: Row(
+                              children: [
+                                SizedBox(
+                                  width: 18,
+                                  child: isCorrect
+                                      ? const Icon(
+                                          Icons.check_circle_rounded,
+                                          size: 16,
+                                          color: Color(0xFF059669),
+                                        )
+                                      : null,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    '${option.key}. ${option.value ?? ''}',
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      color: isCorrect
+                                          ? const Color(0xFF047857)
+                                          : Colors.grey.shade800,
+                                      fontWeight: isCorrect
+                                          ? FontWeight.w700
+                                          : FontWeight.normal,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         );
@@ -2280,35 +2366,6 @@ Respond in the following JSON format:
                       ),
                     ),
                   ),
-                  if (isAnswerVisible)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                      child: Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Colors.green.shade50,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: Colors.green.shade200),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(Icons.check_circle_outline,
-                                color: Colors.green.shade700),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                'Correct Answer: $correctAnswerKey. $correctAnswerText',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.green.shade800,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
                 ],
               ),
             );

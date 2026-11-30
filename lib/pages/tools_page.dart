@@ -6,7 +6,6 @@ import 'package:pi_qbank/pages/newspaper_list_page.dart';
 import 'package:pi_qbank/pages/notes_remainder_page.dart';
 import 'package:pi_qbank/pages/educational_links_page.dart';
 import 'package:pi_qbank/pages/pdf_reader_page.dart';
-import 'package:pi_qbank/pages/json_to_test_maker_page.dart';
 import 'package:pi_qbank/pages/join_shared_test_page.dart';
 import '../widgets/app_drawer.dart';
 import 'package:pi_qbank/pages/reading_progress_page.dart';
@@ -86,20 +85,6 @@ class _ToolsPageState extends State<ToolsPage> {
             context,
             MaterialPageRoute(
               builder: (context) => const ExamPaperBuilderPage(),
-            ),
-          );
-        },
-      ),
-      ToolItem(
-        icon: Icons.code_outlined,
-        title: 'Json to Test maker',
-        description: 'Make questions or tests from JSON text',
-        accentColor: Colors.teal,
-        onTap: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (context) => const JsonToTestMakerPage(),
             ),
           );
         },

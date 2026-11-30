@@ -68,6 +68,9 @@ class _ExamPaperBuilderPageState extends State<ExamPaperBuilderPage>
 
   bool _isGenerating = false;
 
+  /// 0 = paper details, 1 = question types + generation.
+  int _currentStep = 0;
+
   // Helper function for Bijoy conversion
   String unicodeToBijoy(String unicodeText) {
     return bh.unicodeToBijoy(unicodeText);
@@ -1425,338 +1428,507 @@ class _ExamPaperBuilderPageState extends State<ExamPaperBuilderPage>
     );
   }
 
+  Widget _buildStepSelector() {
+    Widget tab({
+      required int step,
+      required String number,
+      required IconData icon,
+      required String label,
+    }) {
+      final active = _currentStep == step;
+      return Expanded(
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () {
+              if (step == 1 && _currentStep == 0 && !_validatePaperDetails()) {
+                return;
+              }
+              setState(() => _currentStep = step);
+            },
+            borderRadius: BorderRadius.circular(11),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+              decoration: BoxDecoration(
+                color: active
+                    ? primaryColor.withOpacity(0.08)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(11),
+                border: Border.all(
+                  color: active
+                      ? primaryColor.withOpacity(0.35)
+                      : Colors.transparent,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: active ? primaryColor : Colors.grey.shade200,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Center(
+                      child: Text(
+                        number,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: active ? Colors.white : Colors.grey.shade600,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Icon(
+                          icon,
+                          size: 15,
+                          color: active ? primaryColor : Colors.grey.shade500,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight:
+                                  active ? FontWeight.w700 : FontWeight.w500,
+                              color:
+                                  active ? primaryColor : Colors.grey.shade600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: Row(
+        children: [
+          tab(
+            step: 0,
+            number: '১',
+            icon: Icons.info_outline,
+            label: 'তথ্য পূরণ',
+          ),
+          const SizedBox(width: 6),
+          tab(
+            step: 1,
+            number: '২',
+            icon: Icons.quiz_outlined,
+            label: 'প্রশ্ন তৈরি',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStepSummary() {
+    final subject = _subjectController.text.trim();
+    final institute = _instituteController.text.trim();
+    final details = <String>[
+      if (institute.isNotEmpty) institute,
+      if (_totalMarksController.text.trim().isNotEmpty)
+        '${_totalMarksController.text.trim()} নম্বর',
+      if (_examTimeController.text.trim().isNotEmpty)
+        _examTimeController.text.trim(),
+    ];
+
+    return _buildGradientCard(
+      colors: [const Color(0xFFEEF2FF), const Color(0xFFF0FDFA)],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          children: [
+            Icon(Icons.description_outlined, color: primaryColor, size: 19),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    subject.isEmpty ? 'প্রশ্নপত্র' : '$subject প্রশ্নপত্র',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF0F172A),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    details.isEmpty
+                        ? 'কোনো তথ্য দেওয়া হয়নি'
+                        : details.join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                  ),
+                ],
+              ),
+            ),
+            TextButton(
+              onPressed: () => setState(() => _currentStep = 0),
+              child: const Text('বদলান'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: backgroundColor,
-      appBar: const CustomAppBar(
+      appBar: CustomAppBar(
         title: 'পরীক্ষার প্রশ্নপত্র তৈরি করুন',
+        actions: [
+          IconButton(
+            onPressed: () => showApiKeyDialog(context),
+            tooltip: 'API Key সেট করুন',
+            icon: const Icon(Icons.vpn_key_rounded, color: primaryColor),
+          ),
+        ],
       ),
       body: FadeTransition(
         opacity: _fadeAnimation,
         child: Form(
           key: _formKey,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // API Key Section
-                _buildGradientCard(
-                  colors: [
-                    primaryColor.withOpacity(0.1),
-                    secondaryColor.withOpacity(0.1)
-                  ],
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: primaryColor.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(Icons.vpn_key,
-                              color: primaryColor, size: 24),
+                _buildStepSelector(),
+                const SizedBox(height: 12),
+                if (_currentStep == 0) ...[
+                  // The single Exam Paper Builder entry also exposes the
+                  // question-bank paper workflow, so it is no longer a separate
+                  // tool on the Tools page.
+                  _buildGradientCard(
+                    colors: [
+                      const Color(0xFFEDE9FE),
+                      const Color(0xFFE0F2FE),
+                    ],
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20, vertical: 8),
+                      leading: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF5C35E3).withOpacity(0.12),
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                        child: const Icon(Icons.menu_book_rounded,
+                            color: Color(0xFF5C35E3)),
+                      ),
+                      title: const Text(
+                        'Cloud Question Bank',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      subtitle: const Text(
+                        'গুগল শিটের প্রশ্ন নিয়ে একই লাইভ প্রিভিউতে প্রশ্নপত্র তৈরি করুন',
+                      ),
+                      trailing: const Icon(Icons.arrow_forward_ios,
+                          size: 18, color: Color(0xFF5C35E3)),
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                const HighSchoolQPaperGeneratorPage(),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+
+                  // Basic Information
+                  _buildGradientCard(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
                             children: [
-                              const Text(
-                                'API Key সেটআপ',
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: primaryColor.withOpacity(0.1),
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
+                                child: const Icon(Icons.info_outline,
+                                    color: primaryColor),
                               ),
-                              Text(
-                                'Gemini API key সেট করুন প্রশ্ন তৈরির জন্য',
+                              const SizedBox(width: 12),
+                              const Text(
+                                'মৌলিক তথ্য',
                                 style: TextStyle(
-                                  fontSize: 14,
-                                  color: Colors.grey.shade600,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.bold,
                                 ),
                               ),
                             ],
                           ),
-                        ),
-                        ElevatedButton(
-                          onPressed: () => showApiKeyDialog(context),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: primaryColor,
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
+                          const SizedBox(height: 24),
+                          _buildCustomTextField(
+                            controller: _instituteController,
+                            labelText: 'প্রতিষ্ঠানের নাম',
+                            icon: Icons.school,
+                            required: true,
+                            validator: (value) {
+                              if (value == null || value.isEmpty) {
+                                return 'প্রতিষ্ঠানের নাম প্রয়োজন';
+                              }
+                              return null;
+                            },
                           ),
-                          child: const Text('সেট করুন'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 24),
-
-                // The single Exam Paper Builder entry also exposes the
-                // question-bank paper workflow, so it is no longer a separate
-                // tool on the Tools page.
-                _buildGradientCard(
-                  colors: [
-                    const Color(0xFFEDE9FE),
-                    const Color(0xFFE0F2FE),
-                  ],
-                  child: ListTile(
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                    leading: Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF5C35E3).withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(Icons.menu_book_rounded,
-                          color: Color(0xFF5C35E3)),
-                    ),
-                    title: const Text(
-                      'High School Question Bank',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    subtitle: const Text(
-                      'গুগল শিটের প্রশ্ন নিয়ে একই লাইভ প্রিভিউতে প্রশ্নপত্র তৈরি করুন',
-                    ),
-                    trailing: const Icon(Icons.arrow_forward_ios,
-                        size: 18, color: Color(0xFF5C35E3)),
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const HighSchoolQPaperGeneratorPage(),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 24),
-
-                // Basic Information
-                _buildGradientCard(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: primaryColor.withOpacity(0.1),
-                                borderRadius: BorderRadius.circular(8),
+                          _buildCustomTextField(
+                            controller: _subjectController,
+                            labelText: 'বিষয়ের নাম',
+                            icon: Icons.subject,
+                            required: true,
+                            validator: (value) {
+                              if (value == null || value.isEmpty) {
+                                return 'বিষয়ের নাম প্রয়োজন';
+                              }
+                              return null;
+                            },
+                          ),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _buildCustomTextField(
+                                  controller: _totalMarksController,
+                                  labelText: 'মোট নম্বর',
+                                  icon: Icons.grade,
+                                  keyboardType: TextInputType.number,
+                                  required: true,
+                                  validator: (value) {
+                                    if (value == null || value.isEmpty) {
+                                      return 'মোট নম্বর প্রয়োজন';
+                                    }
+                                    return null;
+                                  },
+                                ),
                               ),
-                              child: const Icon(Icons.info_outline,
-                                  color: primaryColor),
-                            ),
-                            const SizedBox(width: 12),
-                            const Text(
-                              'মৌলিক তথ্য',
-                              style: TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.bold,
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: _buildCustomTextField(
+                                  controller: _examTimeController,
+                                  labelText: 'পরীক্ষার সময়',
+                                  icon: Icons.access_time,
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 24),
-                        _buildCustomTextField(
-                          controller: _instituteController,
-                          labelText: 'প্রতিষ্ঠানের নাম',
-                          icon: Icons.school,
-                          required: true,
-                          validator: (value) {
-                            if (value == null || value.isEmpty) {
-                              return 'প্রতিষ্ঠানের নাম প্রয়োজন';
-                            }
-                            return null;
-                          },
-                        ),
-                        _buildCustomTextField(
-                          controller: _subjectController,
-                          labelText: 'বিষয়ের নাম',
-                          icon: Icons.subject,
-                          required: true,
-                          validator: (value) {
-                            if (value == null || value.isEmpty) {
-                              return 'বিষয়ের নাম প্রয়োজন';
-                            }
-                            return null;
-                          },
-                        ),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _buildCustomTextField(
-                                controller: _totalMarksController,
-                                labelText: 'মোট নম্বর',
-                                icon: Icons.grade,
-                                keyboardType: TextInputType.number,
-                                required: true,
-                                validator: (value) {
-                                  if (value == null || value.isEmpty) {
-                                    return 'মোট নম্বর প্রয়োজন';
-                                  }
-                                  return null;
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: _buildCustomTextField(
-                                controller: _examTimeController,
-                                labelText: 'পরীক্ষার সময়',
-                                icon: Icons.access_time,
-                              ),
-                            ),
-                          ],
-                        ),
-                        _buildCustomTextField(
-                          controller: _directionsController,
-                          labelText: 'পরীক্ষার্থীদের জন্য নির্দেশনা',
-                          icon: Icons.description,
-                          maxLines: 3,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 24),
-
-                // Question Types Header
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: secondaryColor.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(Icons.quiz, color: secondaryColor),
-                    ),
-                    const SizedBox(width: 12),
-                    const Text(
-                      'প্রশ্নের ধরন নির্বাচন করুন',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
+                            ],
+                          ),
+                          _buildCustomTextField(
+                            controller: _directionsController,
+                            labelText: 'পরীক্ষার্থীদের জন্য নির্দেশনা',
+                            icon: Icons.description,
+                            maxLines: 3,
+                          ),
+                        ],
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-
-                // Question Types
-                _buildQuestionTypeCard(
-                  title: 'সৃজনশীল প্রশ্ন',
-                  subtitle: 'উদ্দীপক সহ ৪ ধাপের প্রশ্ন',
-                  value: _creativeSrojonshil,
-                  onChanged: (value) {
-                    setState(() {
-                      _creativeSrojonshil = value!;
-                    });
-                  },
-                  questionType: 'creative',
-                  images: _creativeSrojonshilImages,
-                  icon: Icons.create,
-                  color: primaryColor,
-                  countController: _creativeSrojonshilCountController,
-                ),
-                const SizedBox(height: 16),
-
-                _buildQuestionTypeCard(
-                  title: 'সংক্ষিপ্ত প্রশ্ন',
-                  subtitle: '২-৫ নম্বরের সংক্ষিপ্ত প্রশ্ন',
-                  value: _shortSangkhipto,
-                  onChanged: (value) {
-                    setState(() {
-                      _shortSangkhipto = value!;
-                    });
-                  },
-                  questionType: 'short',
-                  images: _shortSangkhiptoImages,
-                  icon: Icons.short_text,
-                  color: secondaryColor,
-                  countController: _shortSangkhiptoCountController,
-                ),
-                const SizedBox(height: 16),
-
-                _buildQuestionTypeCard(
-                  title: 'বহুনির্বাচনি প্রশ্ন (MCQ)',
-                  subtitle: '৪টি অপশন সহ MCQ প্রশ্ন',
-                  value: _mcqMultipleChoice,
-                  onChanged: (value) {
-                    setState(() {
-                      _mcqMultipleChoice = value!;
-                    });
-                  },
-                  questionType: 'mcq',
-                  images: _mcqImages,
-                  icon: Icons.radio_button_checked,
-                  color: accentColor,
-                  countController: _mcqCountController,
-                ),
-                const SizedBox(height: 24),
-
-                // Action Buttons
-                _buildAnimatedButton(
-                  text: 'প্রশ্ন তৈরি করুন',
-                  onPressed: (_isGenerating || !_hasSelectedTypeWithImages())
-                      ? null
-                      : _generateQuestions,
-                  backgroundColor: Color(0xFF6C63FF), //set color to violet
-                  icon: Icons.auto_awesome,
-                  isLoading: _isGenerating,
-                ),
-                if (_hasGeneratedQuestions()) ...[
-                  const SizedBox(height: 16),
-                  _buildAnimatedButton(
-                    text: 'প্রশ্নপত্র PDF তৈরি করুন',
-                    onPressed: (_hasGeneratedQuestions())
-                        ? _generateQuestionPDF
-                        : null,
-                    backgroundColor: primaryColor,
-                    icon: Icons.picture_as_pdf,
                   ),
                   const SizedBox(height: 16),
-                  _buildAnimatedButton(
-                    text: 'উত্তরপত্র PDF তৈরি করুন',
-                    onPressed: (_hasGeneratedQuestions() &&
-                            (_shortSangkhiptoAnswers.isNotEmpty ||
-                                _mcqAnswers.isNotEmpty))
-                        ? _generateAnswerPDF
-                        : null,
-                    backgroundColor: secondaryColor,
-                    icon: Icons.assignment_turned_in,
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        if (_validatePaperDetails()) {
+                          setState(() => _currentStep = 1);
+                        }
+                      },
+                      icon: const Icon(Icons.arrow_forward_rounded),
+                      label: const Text(
+                        'পরবর্তী ধাপ',
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: primaryColor,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 16),
+                ],
+                if (_currentStep == 1) ...[
+                  _buildStepSummary(),
+                  const SizedBox(height: 12),
+
+                  // Question Types Header
                   Row(
                     children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: _showGeneratedQuestions,
-                          icon: const Icon(Icons.preview),
-                          label: const Text('লাইভ প্রিভিউ দেখুন'),
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            foregroundColor: Color(0xFF6C63FF),
-                            side: const BorderSide(color: Color(0xFF6C63FF)),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                          ),
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: secondaryColor.withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Icon(Icons.quiz, color: secondaryColor),
+                      ),
+                      const SizedBox(width: 12),
+                      const Text(
+                        'প্রশ্নের ধরন নির্বাচন করুন',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Question Types
+                  _buildQuestionTypeCard(
+                    title: 'সৃজনশীল প্রশ্ন',
+                    subtitle: 'উদ্দীপক সহ ৪ ধাপের প্রশ্ন',
+                    value: _creativeSrojonshil,
+                    onChanged: (value) {
+                      setState(() {
+                        _creativeSrojonshil = value!;
+                      });
+                    },
+                    questionType: 'creative',
+                    images: _creativeSrojonshilImages,
+                    icon: Icons.create,
+                    color: primaryColor,
+                    countController: _creativeSrojonshilCountController,
+                  ),
+                  const SizedBox(height: 16),
+
+                  _buildQuestionTypeCard(
+                    title: 'সংক্ষিপ্ত প্রশ্ন',
+                    subtitle: '২-৫ নম্বরের সংক্ষিপ্ত প্রশ্ন',
+                    value: _shortSangkhipto,
+                    onChanged: (value) {
+                      setState(() {
+                        _shortSangkhipto = value!;
+                      });
+                    },
+                    questionType: 'short',
+                    images: _shortSangkhiptoImages,
+                    icon: Icons.short_text,
+                    color: secondaryColor,
+                    countController: _shortSangkhiptoCountController,
+                  ),
+                  const SizedBox(height: 16),
+
+                  _buildQuestionTypeCard(
+                    title: 'বহুনির্বাচনি প্রশ্ন (MCQ)',
+                    subtitle: '৪টি অপশন সহ MCQ প্রশ্ন',
+                    value: _mcqMultipleChoice,
+                    onChanged: (value) {
+                      setState(() {
+                        _mcqMultipleChoice = value!;
+                      });
+                    },
+                    questionType: 'mcq',
+                    images: _mcqImages,
+                    icon: Icons.radio_button_checked,
+                    color: accentColor,
+                    countController: _mcqCountController,
+                  ),
+                  const SizedBox(height: 24),
+
+                  // Action Buttons
+                  _buildAnimatedButton(
+                    text: 'প্রশ্ন তৈরি করুন',
+                    onPressed: (_isGenerating || !_hasSelectedTypeWithImages())
+                        ? null
+                        : _generateQuestions,
+                    backgroundColor: Color(0xFF6C63FF), //set color to violet
+                    icon: Icons.auto_awesome,
+                    isLoading: _isGenerating,
+                  ),
+                  if (_hasGeneratedQuestions()) ...[
+                    const SizedBox(height: 16),
+                    _buildAnimatedButton(
+                      text: 'প্রশ্নপত্র PDF তৈরি করুন',
+                      onPressed: (_hasGeneratedQuestions())
+                          ? _generateQuestionPDF
+                          : null,
+                      backgroundColor: primaryColor,
+                      icon: Icons.picture_as_pdf,
+                    ),
+                    const SizedBox(height: 16),
+                    _buildAnimatedButton(
+                      text: 'উত্তরপত্র PDF তৈরি করুন',
+                      onPressed: (_hasGeneratedQuestions() &&
+                              (_shortSangkhiptoAnswers.isNotEmpty ||
+                                  _mcqAnswers.isNotEmpty))
+                          ? _generateAnswerPDF
+                          : null,
+                      backgroundColor: secondaryColor,
+                      icon: Icons.assignment_turned_in,
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _showGeneratedQuestions,
+                            icon: const Icon(Icons.preview),
+                            label: const Text('লাইভ প্রিভিউ দেখুন'),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              foregroundColor: Color(0xFF6C63FF),
+                              side: const BorderSide(color: Color(0xFF6C63FF)),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: () => setState(() => _currentStep = 0),
+                    icon: const Icon(Icons.arrow_back_rounded),
+                    label: const Text('তথ্য সম্পাদনা করুন'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(44),
+                      foregroundColor: primaryColor,
+                      side: const BorderSide(color: Color(0xFFB8C0F5)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
                   ),
                 ],
               ],

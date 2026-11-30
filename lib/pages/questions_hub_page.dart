@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:pi_qbank/pages/cloud_tests_page.dart';
+import 'package:pi_qbank/pages/json_to_test_maker_page.dart';
 import 'package:pi_qbank/pages/question_generator_page.dart';
 import 'package:pi_qbank/widgets/custom_app_bar.dart';
 
@@ -13,7 +14,7 @@ import 'package:pi_qbank/widgets/custom_app_bar.dart';
 class QuestionsHubPage extends StatefulWidget {
   const QuestionsHubPage({super.key, this.initialTab = 0});
 
-  /// 0 opens the AI generator, 1 opens the cloud question bank.
+  /// 0 = AI generator, 1 = cloud question bank, 2 = JSON to test.
   final int initialTab;
 
   @override
@@ -28,9 +29,9 @@ class _QuestionsHubPageState extends State<QuestionsHubPage>
   void initState() {
     super.initState();
     _tabs = TabController(
-      length: 2,
+      length: 3,
       vsync: this,
-      initialIndex: widget.initialTab.clamp(0, 1),
+      initialIndex: widget.initialTab.clamp(0, 2),
     );
   }
 
@@ -83,6 +84,11 @@ class _QuestionsHubPageState extends State<QuestionsHubPage>
                   icon: Icon(Icons.cloud_outlined, size: 17),
                   text: 'Cloud Exam',
                 ),
+                Tab(
+                  height: 48,
+                  icon: Icon(Icons.data_object_outlined, size: 17),
+                  text: 'JSON Test',
+                ),
               ],
             ),
           ),
@@ -94,6 +100,7 @@ class _QuestionsHubPageState extends State<QuestionsHubPage>
                 children: const [
                   QuestionGeneratorPage(embedded: true),
                   CloudTestsPage(embedded: true),
+                  JsonToTestMakerPage(embedded: true),
                 ],
               ),
             ),
