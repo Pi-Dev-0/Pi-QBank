@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:pi_qbank/pages/cloud_tests_page.dart';
+import 'package:pi_qbank/pages/join_shared_test_page.dart';
 import 'package:pi_qbank/pages/json_to_test_maker_page.dart';
 import 'package:pi_qbank/pages/question_generator_page.dart';
 import 'package:pi_qbank/widgets/custom_app_bar.dart';
@@ -47,9 +48,25 @@ class _QuestionsHubPageState extends State<QuestionsHubPage>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.grey.shade50,
-      appBar: const CustomAppBar(
+      appBar: CustomAppBar(
         title: 'প্রশ্ন ও অনলাইন টেস্ট',
         showNotification: true,
+        actions: [
+          IconButton(
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const JoinSharedTestPage(),
+                ),
+              );
+            },
+            tooltip: 'শেয়ার করা টেস্টে যোগ দিন',
+            icon: const Icon(
+              Icons.group_add_outlined,
+              color: _primary,
+            ),
+          ),
+        ],
       ),
       body: Column(
         children: [

@@ -6,7 +6,6 @@ import 'package:pi_qbank/pages/newspaper_list_page.dart';
 import 'package:pi_qbank/pages/notes_remainder_page.dart';
 import 'package:pi_qbank/pages/educational_links_page.dart';
 import 'package:pi_qbank/pages/pdf_reader_page.dart';
-import 'package:pi_qbank/pages/join_shared_test_page.dart';
 import '../widgets/app_drawer.dart';
 import 'package:pi_qbank/pages/reading_progress_page.dart';
 import 'package:pi_qbank/pages/study_routine_page.dart';
@@ -85,20 +84,6 @@ class _ToolsPageState extends State<ToolsPage> {
             context,
             MaterialPageRoute(
               builder: (context) => const ExamPaperBuilderPage(),
-            ),
-          );
-        },
-      ),
-      ToolItem(
-        icon: Icons.group_add_outlined,
-        title: 'Join Shared Test',
-        description: 'Take a test shared by your teacher or friend',
-        accentColor: Colors.indigo,
-        onTap: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (context) => const JoinSharedTestPage(),
             ),
           );
         },

@@ -219,19 +219,6 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
   static const String _prefsMinutes = 'cloudExam.minutes';
   static const String _prefsPicked = 'cloudExam.picked';
 
-  static const List<String> _prefsKeys = [
-    _prefsClass,
-    _prefsSubject,
-    _prefsChapters,
-    _prefsMode,
-    _prefsCount,
-    _prefsShuffle,
-    _prefsShuffleOptions,
-    _prefsBalance,
-    _prefsMinutes,
-    _prefsPicked,
-  ];
-
   late final HighSchoolQBankService _service =
       const HighSchoolQBankService(scriptUrl: CloudTestsPage.scriptUrl);
 
@@ -353,9 +340,7 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
     setState(() {
       _chapters
         ..clear()
-        ..addAll(restoredChapters.length == knownChapters.length
-            ? const <String>{}
-            : restoredChapters);
+        ..addAll(restoredChapters);
       _clampPlanToAvailable();
       _drawVersion++;
     });
@@ -401,73 +386,6 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
     }
   }
 
-  Future<void> _confirmReset() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('Start over?',
-            style: TextStyle(fontWeight: FontWeight.w800)),
-        content: const Text(
-          'This clears the class, subject and chapters, and forgets the paper '
-          'remembered for next time. Saved test results are left alone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: FilledButton.styleFrom(
-              backgroundColor: _C.primary,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Start over'),
-          ),
-        ],
-      ),
-    );
-    if (ok == true) await _reset();
-  }
-
-  Future<void> _reset() async {
-    _loadToken++;
-    setState(() {
-      _currentStep = 0;
-      _className = null;
-      _subject = null;
-      _chapters.clear();
-      _chapterList = const [];
-      _allQuestions = const [];
-      _poolFetched = false;
-      _loadingChapters = false;
-      _loadingPool = false;
-      _error = null;
-      _chapterWarning = null;
-      _pickedIds.clear();
-      _mcqCount = 10;
-      _shuffle = true;
-      _shuffleOptions = false;
-      _balanceChapters = false;
-      _customMinutes = null;
-      _pickMode = _PickMode.random;
-      _draw = null;
-      _drawKey = null;
-      _drawVersion++;
-    });
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      // Only this page's keys: `clear()` would take the saved test results with
-      // it.
-      for (final key in _prefsKeys) {
-        await prefs.remove(key);
-      }
-    } catch (_) {
-      // Nothing to forget.
-    }
-  }
-
   // ── selection handlers ───────────────────────────────────────────────────
 
   void _selectClass(String? value) {
@@ -510,6 +428,28 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
       _drawVersion++;
     });
     if (value != null) unawaited(_loadSubject());
+  }
+
+  bool get _allChaptersSelected =>
+      _chapters.isNotEmpty && _chapters.length == _allChapters.length;
+
+  /// Toggle one chapter directly from the source card.
+  void _toggleChapter(String number) {
+    setState(() {
+      if (!_chapters.remove(number)) _chapters.add(number);
+      _clampPlanToAvailable();
+      _drawVersion++;
+    });
+  }
+
+  void _useAllChapters() {
+    setState(() {
+      _chapters
+        ..clear()
+        ..addAll(_allChapters.map((chapter) => chapter.chapterNumber));
+      _clampPlanToAvailable();
+      _drawVersion++;
+    });
   }
 
   // ── reading the bank ─────────────────────────────────────────────────────
@@ -635,9 +575,8 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
   }
 
   List<HighSchoolQuestion> get _scopedMcqs {
-    final usable = _usableMcqs;
-    if (_chapters.isEmpty) return usable;
-    return usable
+    if (_chapters.isEmpty) return const [];
+    return _usableMcqs
         .where((question) => _chapters.contains(question.chapterNumber))
         .toList(growable: false);
   }
@@ -674,8 +613,7 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
   List<String> get _selectedChapterNumbers =>
       _chapters.toList()..sort(compareChapterNumbers);
 
-  int get _scopeChapterCount =>
-      _chapters.isEmpty ? _allChapters.length : _chapters.length;
+  int get _scopeChapterCount => _chapters.length;
 
   String _chapterLabel(String number) {
     for (final chapter in _chapterList) {
@@ -696,12 +634,9 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
   String get _scopeLabel {
     final chapters = _allChapters;
     if (chapters.isEmpty) return 'All chapters';
-    if (_chapters.isEmpty) {
-      return chapters.length == 1
-          ? _chapterLabel(chapters.first.chapterNumber)
-          : 'All ${chapters.length} chapters';
-    }
+    if (_chapters.isEmpty) return 'No chapters selected';
     if (_chapters.length == 1) return _chapterLabel(_chapters.first);
+    if (_allChaptersSelected) return 'All ${chapters.length} chapters';
     return '${_chapters.length} chapters';
   }
 
@@ -844,35 +779,6 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
 
   // ── sheets ───────────────────────────────────────────────────────────────
 
-  Future<void> _openChapterSheet() async {
-    final chapters = _allChapters;
-    if (chapters.isEmpty) return;
-    final result = await showModalBottomSheet<Set<String>>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => FractionallySizedBox(
-        heightFactor: 0.86,
-        child: _ChapterSheet(
-          chapters: chapters,
-          counts: _chapterCounts,
-          selected: _chapters,
-        ),
-      ),
-    );
-    if (result == null || !mounted) return;
-    setState(() {
-      _chapters
-        ..clear()
-        ..addAll(result);
-      // Empty is the storage form of "every chapter", so normalise a full
-      // selection back to it.
-      if (_chapters.length == chapters.length) _chapters.clear();
-      _clampPlanToAvailable();
-      _drawVersion++;
-    });
-  }
-
   Future<void> _openTimeSheet() async {
     final choice = await showModalBottomSheet<_TimeChoice>(
       context: context,
@@ -1003,14 +909,6 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
                         onPressed: () => setState(() => _currentStep = 0),
                       )
                     : null,
-                actions: [
-                  if (_hasSomethingToReset)
-                    IconButton(
-                      onPressed: _confirmReset,
-                      tooltip: 'Start over',
-                      icon: const Icon(Icons.restart_alt_rounded),
-                    ),
-                ],
               ),
         body: SafeArea(
           top: false,
@@ -1027,39 +925,6 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (widget.embedded) ...[
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: [
-                              if (_currentStep == 1)
-                                IconButton(
-                                  onPressed: () =>
-                                      setState(() => _currentStep = 0),
-                                  tooltip: 'Back to Source',
-                                  icon: const Icon(Icons.arrow_back_rounded),
-                                  style: IconButton.styleFrom(
-                                    backgroundColor: const Color(0xFFF1F5F9),
-                                    foregroundColor: _C.ink,
-                                    minimumSize: const Size(36, 36),
-                                  ),
-                                ),
-                              if (_hasSomethingToReset) ...[
-                                const SizedBox(width: 8),
-                                IconButton(
-                                  onPressed: _confirmReset,
-                                  tooltip: 'Start over',
-                                  icon: const Icon(Icons.restart_alt_rounded),
-                                  style: IconButton.styleFrom(
-                                    backgroundColor: _C.primarySoft,
-                                    foregroundColor: _C.primary,
-                                    minimumSize: const Size(36, 36),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                        ],
                         _stepSelector(),
                         if (_currentStep == 0) ...[
                           _sourceCard(),
@@ -1082,14 +947,6 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
       ),
     );
   }
-
-  bool get _hasSomethingToReset =>
-      _currentStep != 0 ||
-      _className != null ||
-      _subject != null ||
-      _chapters.isNotEmpty ||
-      _allQuestions.isNotEmpty ||
-      _pickedIds.isNotEmpty;
 
   // ── backdrop ─────────────────────────────────────────────────────────────
 
@@ -1148,19 +1005,8 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
         !_loadingPool &&
         !_loadingChapters;
     final chapters = _allChapters;
-    final selectedNames = _selectedChapterNumbers;
     final subjects =
         _className == null ? const <String>[] : _subjectsFor(_className!);
-    final chapterSubtitle = _loadingChapters
-        ? 'Loading chapters…'
-        : _className == null || _subject == null
-            ? 'Pick a class and subject first'
-            : chapters.isEmpty
-                ? 'No chapter list — every question will be used'
-                : _chapters.isEmpty
-                    ? 'All ${chapters.length} '
-                        'chapter${chapters.length == 1 ? '' : 's'} included'
-                    : '${_chapters.length} of ${chapters.length} selected';
 
     return _panel(
       child: Column(
@@ -1227,18 +1073,7 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
             ],
           ),
           const SizedBox(height: 12),
-          _chapterTile(chapterSubtitle, chapters.isNotEmpty),
-          if (selectedNames.isNotEmpty && selectedNames.length <= 6) ...[
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 5,
-              runSpacing: 5,
-              children: [
-                for (final number in selectedNames)
-                  _tinyPill(_chapterLabel(number)),
-              ],
-            ),
-          ],
+          _chapterChipsSection(chapters),
           if (_chapterWarning != null) ...[
             const SizedBox(height: 8),
             _inlineNote(
@@ -1301,105 +1136,99 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
     );
   }
 
-  Widget _chapterTile(String subtitle, bool enabled) => InkWell(
-        onTap: enabled ? _openChapterSheet : null,
+  Widget _chapterChipsSection(List<ChapterInfo> chapters) {
+    final counts = _chapterCounts;
+    final selected = _selectedChapterNumbers.toSet();
+    final all = _allChaptersSelected;
+    final none = _chapters.isEmpty;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: _C.canvas,
         borderRadius: BorderRadius.circular(13),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
-          decoration: BoxDecoration(
-            color: _C.canvas,
-            borderRadius: BorderRadius.circular(13),
-            border: Border.all(color: _C.line),
-          ),
-          child: Row(
+        border: Border.all(color: _C.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: _C.primarySoft,
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: const Icon(
-                  Icons.menu_book_rounded,
-                  color: _C.primary,
-                  size: 16,
+              const Text(
+                'Chapters',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: _C.ink,
                 ),
               ),
-              const SizedBox(width: 9),
+              const SizedBox(width: 7),
               Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Chapters',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w800,
-                        color: _C.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 1),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 10.5,
-                        color: _C.muted,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  _loadingChapters
+                      ? 'Reading…'
+                      : none
+                          ? 'None selected — tap to choose'
+                          : all
+                              ? 'All ${chapters.length} included'
+                              : '${selected.length} of ${chapters.length} selected',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 10.5, color: _C.muted),
                 ),
               ),
-              if (_loadingChapters)
-                const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              else ...[
-                if (_chapters.isNotEmpty)
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: _C.primarySoft,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: _C.primaryLine),
-                    ),
-                    child: Text(
-                      '${_chapters.length}',
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        color: _C.primary,
-                      ),
-                    ),
+              if (!all)
+                TextButton(
+                  onPressed: _useAllChapters,
+                  style: TextButton.styleFrom(
+                    foregroundColor: _C.primary,
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    minimumSize: const Size(0, 28),
                   ),
-                if (enabled) ...[
-                  const SizedBox(width: 6),
-                  const Text(
-                    'Change',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: _C.primary,
-                    ),
+                  child: const Text(
+                    'All',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
                   ),
-                ],
-                const SizedBox(width: 3),
-                Icon(
-                  Icons.tune_rounded,
-                  size: 16,
-                  color: enabled ? _C.primary : _C.faint,
                 ),
-              ],
             ],
           ),
-        ),
-      );
+          if (_loadingChapters)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: _LoadingLine(label: 'Loading chapter names…'),
+            )
+          else if (chapters.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                'No chapter list — every question will be used.',
+                style: TextStyle(fontSize: 11, color: _C.muted),
+              ),
+            )
+          else ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final chapter in chapters)
+                  _ChapterChip(
+                    number: chapter.chapterNumber,
+                    name: chapter.chapterName.isEmpty
+                        ? 'অধ্যায় ${chapter.chapterNumber}'
+                        : chapter.chapterName,
+                    selected: selected.contains(chapter.chapterNumber),
+                    count: counts[chapter.chapterNumber] ?? 0,
+                    onTap: () => _toggleChapter(chapter.chapterNumber),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 
   Widget _bankSummary() {
     final broken = _allMcqCount - _usableMcqs.length;
@@ -1659,15 +1488,19 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
         children: [
           _emptyHint(
             icon: Icons.filter_alt_off_rounded,
-            title: 'No MCQs in these chapters',
-            body: 'The selected chapters have no answerable MCQs. Include '
-                'another chapter or choose all of them.',
+            title: _chapters.isEmpty
+                ? 'No chapters selected'
+                : 'No MCQs in these chapters',
+            body: _chapters.isEmpty
+                ? 'Tap the chapter chips above, or use all chapters.'
+                : 'The selected chapters have no answerable MCQs. Include '
+                    'another chapter or choose all of them.',
           ),
           const SizedBox(height: 10),
           OutlinedButton.icon(
-            onPressed: _openChapterSheet,
+            onPressed: _useAllChapters,
             icon: const Icon(Icons.menu_book_rounded, size: 18),
-            label: const Text('Change chapters'),
+            label: const Text('Use all chapters'),
             style: OutlinedButton.styleFrom(
               foregroundColor: _C.primary,
               side: const BorderSide(color: _C.primaryLine),
@@ -2382,16 +2215,18 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
   // ── bottom bar ───────────────────────────────────────────────────────────
 
   Widget _bottomBarStep1() {
-    final canContinue = _poolFetched && _usableMcqs.isNotEmpty;
+    final canContinue = _poolFetched && _scopedMcqs.isNotEmpty;
     final hint = _loadingPool
         ? 'Reading the question bank…'
         : _error != null
             ? 'Error loading questions'
             : canContinue
-                ? '${_usableMcqs.length} answerable MCQs available'
+                ? '${_scopedMcqs.length} answerable MCQs in this paper'
                 : (_className == null || _subject == null
                     ? 'Pick class and subject above'
-                    : 'Load questions to continue');
+                    : _chapters.isEmpty
+                        ? 'Select at least one chapter'
+                        : 'No answerable MCQs in these chapters');
 
     return Container(
       color: _C.canvas,
@@ -2912,34 +2747,6 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
         ),
       );
 
-  Widget _tinyPill(
-    String text, {
-    bool warning = false,
-    bool muted = false,
-  }) =>
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-        decoration: BoxDecoration(
-          color: warning
-              ? _C.warningSoft
-              : (muted ? const Color(0xFFF1F5F9) : _C.primarySoft),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: warning
-                ? const Color(0xFFFDE68A)
-                : (muted ? _C.line : _C.primaryLine),
-          ),
-        ),
-        child: Text(
-          text,
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w600,
-            color: warning ? _C.warning : (muted ? _C.muted : _C.primary),
-          ),
-        ),
-      );
-
   Widget _inlineNote(
     IconData icon,
     String text,
@@ -3239,6 +3046,93 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
 // ───────────────────────────────────────────────────────────────────────────
 
 enum _HintTone { neutral, warning }
+
+/// A compact chapter pill: a numbered badge followed by the chapter name.
+///
+/// Shared by the source card and the selection sheet so both show the same
+/// shape and the same selected state.
+class _ChapterChip extends StatelessWidget {
+  const _ChapterChip({
+    required this.number,
+    required this.name,
+    required this.selected,
+    required this.onTap,
+    this.count,
+  });
+
+  final String number;
+  final String name;
+  final bool selected;
+  final VoidCallback onTap;
+  final int? count;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        decoration: BoxDecoration(
+          color: selected ? _C.primarySoft : Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected ? _C.primary : _C.line,
+            width: selected ? 1.4 : 1,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 22,
+              height: 22,
+              decoration: BoxDecoration(
+                color: selected ? _C.primary : const Color(0xFFF1F5F9),
+                shape: BoxShape.circle,
+              ),
+              child: Center(
+                child: Text(
+                  number,
+                  style: TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w800,
+                    color: selected ? Colors.white : _C.muted,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 7),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 180),
+              child: Text(
+                name.isEmpty ? 'অধ্যায় $number' : name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: selected ? _C.primaryDeep : _C.ink,
+                ),
+              ),
+            ),
+            if (count != null && count! > 0) ...[
+              const SizedBox(width: 6),
+              Text(
+                '$count',
+                style: TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? _C.primary : _C.faint,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class _LoadingLine extends StatelessWidget {
   const _LoadingLine({required this.label});
@@ -3552,214 +3446,6 @@ class _TimeLimitSheetState extends State<_TimeLimitSheet> {
           ),
         ),
       );
-}
-
-class _ChapterSheet extends StatefulWidget {
-  const _ChapterSheet({
-    required this.chapters,
-    required this.counts,
-    required this.selected,
-  });
-
-  final List<ChapterInfo> chapters;
-  final Map<String, int> counts;
-  final Set<String> selected;
-
-  @override
-  State<_ChapterSheet> createState() => _ChapterSheetState();
-}
-
-class _ChapterSheetState extends State<_ChapterSheet> {
-  late final Set<String> _selected = widget.selected.isEmpty
-      ? widget.chapters.map((chapter) => chapter.chapterNumber).toSet()
-      : {...widget.selected};
-
-  bool get _allSelected => _selected.length == widget.chapters.length;
-
-  void _toggle(String number) => setState(() {
-        if (!_selected.remove(number)) _selected.add(number);
-      });
-
-  void _toggleAll(bool value) => setState(() {
-        _selected.clear();
-        if (value) {
-          _selected.addAll(
-            widget.chapters.map((chapter) => chapter.chapterNumber),
-          );
-        }
-      });
-
-  void _apply() {
-    if (_selected.isEmpty) return;
-    // Empty is the page's storage form of "every chapter".
-    Navigator.of(context).pop(_allSelected ? <String>{} : {..._selected});
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-      ),
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 14, 8, 10),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(9),
-                  decoration: BoxDecoration(
-                    color: _C.primarySoft,
-                    borderRadius: BorderRadius.circular(11),
-                  ),
-                  child: const Icon(
-                    Icons.menu_book_rounded,
-                    color: _C.primary,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 11),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Chapters',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                          color: _C.ink,
-                        ),
-                      ),
-                      const SizedBox(height: 1),
-                      Text(
-                        '${widget.chapters.length} listed · '
-                        '${_selected.length} selected',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: _C.muted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  tooltip: 'Cancel',
-                  icon: const Icon(Icons.close_rounded),
-                ),
-              ],
-            ),
-          ),
-          CheckboxListTile(
-            value: _allSelected,
-            onChanged: (value) => _toggleAll(value ?? false),
-            controlAffinity: ListTileControlAffinity.leading,
-            activeColor: _C.primary,
-            dense: true,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 18),
-            title: const Text(
-              'All chapters',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: _C.ink,
-              ),
-            ),
-            subtitle: const Text(
-              'Include every chapter in this subject.',
-              style: TextStyle(fontSize: 10.5, color: _C.muted),
-            ),
-          ),
-          const Divider(height: 1, color: _C.line),
-          Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
-              itemCount: widget.chapters.length,
-              itemBuilder: (_, index) {
-                final chapter = widget.chapters[index];
-                final count = widget.counts[chapter.chapterNumber] ?? 0;
-                final selected = _selected.contains(chapter.chapterNumber);
-                return CheckboxListTile(
-                  value: selected,
-                  onChanged: (_) => _toggle(chapter.chapterNumber),
-                  controlAffinity: ListTileControlAffinity.leading,
-                  activeColor: _C.primary,
-                  dense: true,
-                  title: Text(
-                    chapter.chapterName.isEmpty
-                        ? 'অধ্যায় ${chapter.chapterNumber}'
-                        : chapter.chapterName,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                      color: _C.ink,
-                    ),
-                  ),
-                  subtitle: Text(
-                    count == 0
-                        ? 'No answerable MCQs'
-                        : '$count answerable '
-                            'MCQ${count == 1 ? '' : 's'}',
-                    style: const TextStyle(
-                      fontSize: 10.5,
-                      color: _C.muted,
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-          Container(
-            decoration: const BoxDecoration(
-              border: Border(top: BorderSide(color: _C.line)),
-            ),
-            padding: const EdgeInsets.fromLTRB(18, 10, 18, 10),
-            child: SafeArea(
-              top: false,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      _selected.isEmpty
-                          ? 'Choose at least one chapter'
-                          : _allSelected
-                              ? 'All chapters included'
-                              : '${_selected.length} of '
-                                  '${widget.chapters.length} selected',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: _C.muted,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  FilledButton(
-                    onPressed: _selected.isEmpty ? null : _apply,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: _C.primary,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 22,
-                        vertical: 13,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    child: Text(_allSelected ? 'Use all' : 'Apply'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 /// Full-height picker for choosing exactly which questions a paper asks.
