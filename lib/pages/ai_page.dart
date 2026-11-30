@@ -10,6 +10,7 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:pi_qbank/services/chat_history_service.dart';
 import 'package:pi_qbank/services/ai_models_service.dart';
 import 'package:pi_qbank/models/chat_message_model.dart';
+import '../utils/math_rich_text.dart';
 import '../widgets/custom_app_bar.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/api_key_dialog.dart';
@@ -1185,6 +1186,7 @@ class _AIPageState extends State<AIPage>
     return Scaffold(
       appBar: CustomAppBar(
         title: '${_toneName.isNotEmpty ? _toneName : 'AI Chat'} ',
+        showNotification: false,
         actions: [
           IconButton(
             icon: Icon(_isShowingHistory
@@ -1513,8 +1515,8 @@ class ChatMessage extends StatelessWidget {
     this.canSpeak = true,
   });
 
-  List<TextSpan> _formatText(String text, BuildContext context) {
-    final List<TextSpan> spans = [];
+  List<InlineSpan> _formatText(String text, BuildContext context) {
+    final List<InlineSpan> spans = [];
     final TextStyle defaultStyle = TextStyle(
       color: isUser ? Colors.white : Colors.black,
       fontSize: 15,
@@ -1567,7 +1569,7 @@ class ChatMessage extends StatelessWidget {
 
       // Process text formatting
       String currentText = line;
-      List<TextSpan> lineSpans = [];
+      List<InlineSpan> lineSpans = [];
 
       // Process boldest (***text***)
       while (currentText.contains('***')) {
@@ -1577,9 +1579,10 @@ class ChatMessage extends StatelessWidget {
         if (endIndex != -1) {
           // Add text before the marker
           if (startIndex > 0) {
-            lineSpans.add(TextSpan(
-                text: currentText.substring(0, startIndex),
-                style: defaultStyle));
+            lineSpans.addAll(
+              mathInlineSpans(currentText.substring(0, startIndex),
+                  style: defaultStyle),
+            );
           }
 
           // Add the bold+italic text
@@ -1607,9 +1610,10 @@ class ChatMessage extends StatelessWidget {
         if (endIndex != -1) {
           // Add text before the marker
           if (startIndex > 0) {
-            lineSpans.add(TextSpan(
-                text: currentText.substring(0, startIndex),
-                style: defaultStyle));
+            lineSpans.addAll(
+              mathInlineSpans(currentText.substring(0, startIndex),
+                  style: defaultStyle),
+            );
           }
 
           // Add the bold text
@@ -1635,9 +1639,10 @@ class ChatMessage extends StatelessWidget {
         if (endIndex != -1) {
           // Add text before the marker
           if (startIndex > 0) {
-            lineSpans.add(TextSpan(
-                text: currentText.substring(0, startIndex),
-                style: defaultStyle));
+            lineSpans.addAll(
+              mathInlineSpans(currentText.substring(0, startIndex),
+                  style: defaultStyle),
+            );
           }
 
           // Add the italic text
@@ -1654,7 +1659,9 @@ class ChatMessage extends StatelessWidget {
 
       // Add any remaining text
       if (currentText.isNotEmpty) {
-        lineSpans.add(TextSpan(text: currentText, style: defaultStyle));
+        lineSpans.addAll(
+          mathInlineSpans(currentText, style: defaultStyle),
+        );
       }
 
       // Add the processed line spans
@@ -1776,7 +1783,10 @@ class ChatMessage extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 isUser
-                    ? Text(text, style: const TextStyle(color: Colors.white))
+                    ? mathText(
+                        text,
+                        style: const TextStyle(color: Colors.white),
+                      )
                     : SelectableText.rich(
                         TextSpan(
                             children: _formatText(text, context),
