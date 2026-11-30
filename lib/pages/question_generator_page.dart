@@ -8,6 +8,9 @@ import 'package:pi_qbank/widgets/api_key_dialog.dart';
 import 'package:pi_qbank/widgets/custom_app_bar.dart';
 import 'package:pi_qbank/services/ai_image_fallback_service.dart';
 import 'package:pi_qbank/services/question_generator_google_sheet_service.dart';
+import 'package:pi_qbank/services/shared_test_share_service.dart';
+import 'package:pi_qbank/services/test_share_service.dart';
+import 'package:pi_qbank/utils/test_json.dart';
 import 'package:pi_qbank/pages/fill_in_the_blanks_test_page.dart';
 import 'package:pi_qbank/pages/mcq_test_page.dart';
 import 'package:pi_qbank/pages/short_question_page.dart';
@@ -40,6 +43,7 @@ class _QuestionGeneratorPageState extends State<QuestionGeneratorPage>
   final List<String> _selectedImageMimeTypes = [];
   String _aiResponse = '';
   bool _isProcessingImage = false;
+  bool _isSharing = false;
   String _selectedLanguage = 'বাংলা';
   final TextEditingController _customCommandController =
       TextEditingController();
@@ -1135,6 +1139,13 @@ Respond in the following JSON format:
         ),
         const SizedBox(height: 8),
         _buildResultActionButton(
+          label: 'Share Test',
+          icon: Icons.ios_share,
+          colors: const [Color(0xFF0D9488), Color(0xFF0F766E)],
+          onPressed: _isSharing ? null : () => _shareTest(),
+        ),
+        const SizedBox(height: 8),
+        _buildResultActionButton(
           label: 'Upload to Server',
           icon: Icons.cloud_upload,
           colors: const [Color(0xFF4F46E5), Color(0xFF4338CA)],
@@ -1148,7 +1159,7 @@ Respond in the following JSON format:
     required String label,
     required IconData icon,
     required List<Color> colors,
-    required VoidCallback onPressed,
+    required VoidCallback? onPressed,
   }) {
     return SizedBox(
       width: double.infinity,
@@ -1236,6 +1247,49 @@ Respond in the following JSON format:
       context,
       MaterialPageRoute(builder: (_) => testPage),
     );
+  }
+
+  Future<void> _shareTest() async {
+    final isMcq = _selectedQuestionType == 'MCQ';
+    final questions = isMcq ? _generatedMcqs : _generatedQuestions;
+    if (questions.isEmpty) {
+      SharedTestShareService.showError(
+          context, 'শেয়ার করার জন্য প্রশ্ন তৈরি করুন।');
+      return;
+    }
+
+    final type = isMcq ? TestType.mcq : TestType.short;
+    try {
+      final raw = jsonEncode({
+        'topic':
+            _generatedTopic.isNotEmpty ? _generatedTopic : 'Generated Test',
+        'questions': questions,
+      });
+      final test = parseTest(raw, type);
+
+      setState(() => _isSharing = true);
+      final code = await SharedTestShareService.publish(
+        test: test,
+        language: _selectedLanguage,
+        duration: _testTimeInMinutes ?? 10,
+      );
+      if (!mounted) return;
+      await SharedTestShareService.showCodeDialog(context, code);
+    } on TestShareException catch (error) {
+      if (!mounted) return;
+      SharedTestShareService.showError(context, error.message);
+    } on TestFormatException catch (error) {
+      if (!mounted) return;
+      SharedTestShareService.showError(context, error.message);
+    } catch (error) {
+      if (!mounted) return;
+      SharedTestShareService.showError(
+        context,
+        'টেস্ট শেয়ার করা যায়নি: $error',
+      );
+    } finally {
+      if (mounted) setState(() => _isSharing = false);
+    }
   }
 
   Future<void> _saveTest() async {

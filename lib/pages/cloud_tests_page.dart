@@ -7,8 +7,11 @@ import 'package:pi_qbank/models/highschool_question.dart';
 import 'package:pi_qbank/pages/mcq_test_page.dart';
 import 'package:pi_qbank/services/highschool_export_service.dart';
 import 'package:pi_qbank/services/highschool_qbank_service.dart';
+import 'package:pi_qbank/services/shared_test_share_service.dart';
+import 'package:pi_qbank/services/test_share_service.dart';
 import 'package:pi_qbank/utils/math_rich_text.dart';
 import 'package:pi_qbank/utils/mcq_stem_units.dart';
+import 'package:pi_qbank/utils/test_json.dart';
 import 'package:pi_qbank/widgets/custom_app_bar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -284,6 +287,8 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
 
   /// Bumped by "Redraw", so the same inputs can still produce a fresh paper.
   int _drawVersion = 0;
+
+  bool _isSharing = false;
 
   @override
   void initState() {
@@ -855,6 +860,48 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
   /// The point of building a paper is to check it: that the right chapters came
   /// back, that the questions read properly, that the key matches an option.
   /// Once the exam starts none of that can be fixed.
+  Future<void> _shareTest() async {
+    final picked = _selected;
+    if (picked.isEmpty) return;
+
+    setState(() => _isSharing = true);
+    try {
+      final payloads = CloudTestsPage.mcqPaperPayloads(
+        picked,
+        shuffleOptions: _shuffleOptions,
+      );
+      final test = parseTest(
+        jsonEncode({
+          'topic': _examTopic,
+          'questions': payloads,
+        }),
+        TestType.mcq,
+      );
+
+      final code = await SharedTestShareService.publish(
+        test: test,
+        language: 'বাংলা',
+        duration: _plannedMinutes,
+      );
+      if (!mounted) return;
+      await SharedTestShareService.showCodeDialog(context, code);
+    } on TestShareException catch (error) {
+      if (!mounted) return;
+      SharedTestShareService.showError(context, error.message);
+    } on TestFormatException catch (error) {
+      if (!mounted) return;
+      SharedTestShareService.showError(context, error.message);
+    } catch (error) {
+      if (!mounted) return;
+      SharedTestShareService.showError(
+        context,
+        'টেস্ট শেয়ার করা যায়নি: $error',
+      );
+    } finally {
+      if (mounted) setState(() => _isSharing = false);
+    }
+  }
+
   void _previewPaper() {
     final picked = _selected;
     if (picked.isEmpty) return;
@@ -2429,6 +2476,17 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
                     ),
                   ),
                   if (ready) ...[
+                    IconButton(
+                      onPressed: _isSharing ? null : () => _shareTest(),
+                      tooltip: 'Share Test',
+                      icon: const Icon(Icons.ios_share, size: 20),
+                      style: IconButton.styleFrom(
+                        backgroundColor: _C.successSoft,
+                        foregroundColor: _C.success,
+                        minimumSize: const Size(44, 44),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
                     IconButton(
                       onPressed: _previewPaper,
                       tooltip: 'Preview the paper',
