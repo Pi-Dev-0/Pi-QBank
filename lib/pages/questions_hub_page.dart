@@ -52,8 +52,8 @@ class _QuestionsHubPageState extends State<QuestionsHubPage>
     return Scaffold(
       backgroundColor: Colors.grey.shade50,
       appBar: CustomAppBar(
-        title: 'প্রশ্ন ও অনলাইন টেস্ট',
-        showNotification: true,
+        title: 'Questions & Tests',
+        showNotification: false,
         actions: [
           IconButton(
             onPressed: () async {

@@ -43,23 +43,26 @@ class TestShareService {
       throw TestShareException('The share service URL is not configured.');
     }
 
+    final payload = jsonEncode({
+      'testType': testType,
+      'language': language,
+      'duration': duration,
+      'jsonData': jsonData,
+    });
+
     http.Response response;
     try {
-      response = await _client
+      final initial = await _client
           .post(
             Uri.parse(trimmedUrl),
             headers: {
               'Content-Type': contentType,
               'Accept': 'application/json',
             },
-            body: jsonEncode({
-              'testType': testType,
-              'language': language,
-              'duration': duration,
-              'jsonData': jsonData,
-            }),
+            body: payload,
           )
           .timeout(timeout);
+      response = await _followRedirect(initial, payload: payload);
     } on TimeoutException {
       throw TestShareException(
         'The server took too long to respond. Please try again.',
@@ -101,6 +104,50 @@ class TestShareService {
     }
 
     return code;
+  }
+
+  /// Apps Script answers POSTs with a 302 to a `script.googleusercontent.com`
+  /// echo URL. Dart's `http.post` does not follow that hop, so the caller sees
+  /// a 302 instead of the JSON result. Follow it here: 301/302/303 become GET,
+  /// 307/308 keep the original POST body.
+  Future<http.Response> _followRedirect(
+    http.Response response, {
+    required String payload,
+  }) async {
+    var current = response;
+    for (var hop = 0; hop < 5; hop++) {
+      final status = current.statusCode;
+      if (status != 301 &&
+          status != 302 &&
+          status != 303 &&
+          status != 307 &&
+          status != 308) {
+        break;
+      }
+
+      final location = current.headers['location'];
+      if (location == null || location.isEmpty) break;
+      final uri = Uri.parse(location);
+
+      if (status == 307 || status == 308) {
+        current = await _client
+            .post(
+              uri,
+              headers: {
+                'Content-Type': contentType,
+                'Accept': 'application/json',
+              },
+              body: payload,
+            )
+            .timeout(timeout);
+      } else {
+        current = await _client.get(
+          uri,
+          headers: {'Accept': 'application/json'},
+        ).timeout(timeout);
+      }
+    }
+    return current;
   }
 
   void dispose() => _client.close();

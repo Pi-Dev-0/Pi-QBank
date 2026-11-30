@@ -824,9 +824,110 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
 
   // ── run ──────────────────────────────────────────────────────────────────
 
-  void _startExam() {
+  Widget _confirmInfoRow(IconData icon, String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: _C.primary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 12.5, color: _C.muted),
+            ),
+          ),
+          Text(
+            value,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: _C.ink,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _startExam() async {
     final picked = _selected;
     if (picked.isEmpty) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: _C.primarySoft,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(
+                Icons.quiz_rounded,
+                color: _C.primary,
+                size: 20,
+              ),
+            ),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Text(
+                'Start this exam?',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_className != null || _subject != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  [
+                    if (_className != null) _className!,
+                    if (_subject != null) _subject!,
+                  ].join(' · '),
+                  style: const TextStyle(fontSize: 11.5, color: _C.muted),
+                ),
+              ),
+            _confirmInfoRow(
+              Icons.format_list_numbered_rounded,
+              'Questions',
+              '${picked.length}',
+            ),
+            _confirmInfoRow(Icons.grade_outlined, 'Marks', '$_plannedMarks'),
+            _confirmInfoRow(
+              Icons.timer_outlined,
+              'Time',
+              '$_plannedMinutes min',
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            icon: const Icon(Icons.play_arrow_rounded, size: 18),
+            label: const Text('Start'),
+            style: FilledButton.styleFrom(
+              backgroundColor: _C.primary,
+              foregroundColor: Colors.white,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
 
     // Remember the setup of a paper that was actually given.
     unawaited(_saveSettings());
@@ -843,8 +944,6 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
         }),
         language: 'Bangla',
         showAllQuestions: true,
-        // The online exam answers like a live one: ক/খ/গ/ঘ bubbles, only the
-        // bubble is tappable, and the first pick is final.
         liveExamOptions: true,
         isFromCloud: true,
         aiTopic: _examTopic,
@@ -1030,42 +1129,7 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
 
   /// Soft depth behind the cards. Two blurred colour fields, no expensive
   /// backdrop filters — the page stays smooth while scrolling a long paper.
-  Widget _backdrop() => IgnorePointer(
-        child: DecoratedBox(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0xFFF8FAFF), _C.canvas, Color(0xFFF6F4FF)],
-            ),
-          ),
-          child: Stack(
-            children: [
-              Positioned(
-                top: -130,
-                right: -110,
-                child: _glowBlob(340, const Color(0x1F4F46E5)),
-              ),
-              Positioned(
-                top: 520,
-                left: -150,
-                child: _glowBlob(360, const Color(0x1406B6D4)),
-              ),
-              Positioned(
-                bottom: 80,
-                right: -120,
-                child: _glowBlob(300, const Color(0x14EC4899)),
-              ),
-            ],
-          ),
-        ),
-      );
-
-  Widget _glowBlob(double size, Color color) => Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(shape: BoxShape.circle, color: color),
-      );
+  Widget _backdrop() => const ColoredBox(color: _C.canvas);
 
   // ── source ───────────────────────────────────────────────────────────────
 
@@ -2308,13 +2372,13 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
 
     return Container(
       color: _C.canvas,
-      padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
       child: Center(
         heightFactor: 1,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 900),
           child: Container(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(22),
@@ -2370,7 +2434,7 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 11.5,
+                            fontSize: 10.5,
                             color: _C.muted,
                           ),
                         ),
@@ -2387,7 +2451,7 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
                       label: const Text(
                         'Next',
                         style: TextStyle(
-                          fontSize: 15,
+                          fontSize: 13.5,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
@@ -2396,7 +2460,7 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
                         foregroundColor: Colors.white,
                         disabledBackgroundColor: const Color(0xFFE8EAF1),
                         disabledForegroundColor: _C.faint,
-                        padding: const EdgeInsets.symmetric(horizontal: 22),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
                         elevation: 0,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
@@ -2415,28 +2479,49 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
 
   Widget _bottomBarStep2(List<HighSchoolQuestion> picked) {
     final ready = picked.isNotEmpty && !_loadingPool;
-    final hint = ready
-        ? '$_plannedMarks mark${_plannedMarks == 1 ? '' : 's'} · '
-            '$_plannedMinutes min'
-        : _bottomHint();
+
+    Widget actionButton({
+      required IconData icon,
+      required String tooltip,
+      required Color color,
+      required Color background,
+      required VoidCallback? onPressed,
+    }) {
+      return SizedBox(
+        width: 34,
+        height: 34,
+        child: IconButton(
+          onPressed: onPressed,
+          tooltip: tooltip,
+          icon: Icon(icon, size: 17),
+          style: IconButton.styleFrom(
+            backgroundColor: background,
+            foregroundColor: color,
+            minimumSize: const Size(34, 34),
+            padding: EdgeInsets.zero,
+          ),
+        ),
+      );
+    }
+
     return Container(
       color: _C.canvas,
-      padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
       child: Center(
         heightFactor: 1,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 900),
           child: Container(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(22),
+              borderRadius: BorderRadius.circular(18),
               border: Border.all(color: _C.line),
               boxShadow: [
                 BoxShadow(
-                  color: _C.ink.withOpacity(0.09),
-                  blurRadius: 24,
-                  offset: const Offset(0, 8),
+                  color: _C.ink.withOpacity(0.08),
+                  blurRadius: 20,
+                  offset: const Offset(0, 6),
                 ),
               ],
             ),
@@ -2444,112 +2529,68 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
               top: false,
               child: Row(
                 children: [
-                  IconButton(
-                    onPressed: () => setState(() => _currentStep = 0),
-                    tooltip: 'Back to Source',
-                    icon: const Icon(Icons.arrow_back_rounded, size: 20),
-                    style: IconButton.styleFrom(
-                      backgroundColor: const Color(0xFFF1F5F9),
-                      foregroundColor: _C.ink,
-                      minimumSize: const Size(40, 40),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      gradient: ready
-                          ? const LinearGradient(
-                              colors: [_C.primary, _C.violet],
-                            )
-                          : null,
-                      color: ready ? null : const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(13),
-                    ),
-                    child: Icon(
-                      ready
-                          ? Icons.quiz_rounded
-                          : Icons.pending_actions_rounded,
-                      color: ready ? Colors.white : _C.faint,
-                      size: 21,
-                    ),
-                  ),
-                  const SizedBox(width: 11),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          ready
-                              ? '${picked.length} '
-                                  'question${picked.length == 1 ? '' : 's'} '
-                                  'ready'
-                              : 'Nothing to start yet',
-                          style: const TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w800,
-                            color: _C.ink,
-                          ),
-                        ),
-                        const SizedBox(height: 1),
-                        Text(
-                          hint,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            color: _C.muted,
-                          ),
-                        ),
-                      ],
+                  SizedBox(
+                    width: 36,
+                    height: 36,
+                    child: IconButton(
+                      onPressed: () => setState(() => _currentStep = 0),
+                      tooltip: 'Back to Source',
+                      icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                      style: IconButton.styleFrom(
+                        backgroundColor: const Color(0xFFF1F5F9),
+                        foregroundColor: _C.ink,
+                        minimumSize: const Size(36, 36),
+                        padding: EdgeInsets.zero,
+                      ),
                     ),
                   ),
                   if (ready) ...[
-                    IconButton(
-                      onPressed: _savePaper,
-                      tooltip: 'Save Test for Later',
-                      icon: const Icon(Icons.save_outlined, size: 20),
-                      style: IconButton.styleFrom(
-                        backgroundColor: const Color(0xFFFFFBEB),
-                        foregroundColor: _C.warning,
-                        minimumSize: const Size(44, 44),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    IconButton(
-                      onPressed: _isSharing ? null : () => _shareTest(),
-                      tooltip: 'Share Test',
-                      icon: const Icon(Icons.ios_share, size: 20),
-                      style: IconButton.styleFrom(
-                        backgroundColor: _C.successSoft,
-                        foregroundColor: _C.success,
-                        minimumSize: const Size(44, 44),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    IconButton(
-                      onPressed: _previewPaper,
-                      tooltip: 'Preview the paper',
-                      icon: const Icon(Icons.visibility_outlined, size: 20),
-                      style: IconButton.styleFrom(
-                        backgroundColor: _C.primarySoft,
-                        foregroundColor: _C.primary,
-                        minimumSize: const Size(44, 44),
-                      ),
-                    ),
                     const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: _C.canvas,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: _C.line),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          actionButton(
+                            icon: Icons.save_outlined,
+                            tooltip: 'Save Test for Later',
+                            color: _C.warning,
+                            background: const Color(0xFFFFFBEB),
+                            onPressed: _savePaper,
+                          ),
+                          actionButton(
+                            icon: Icons.ios_share,
+                            tooltip: 'Share Test',
+                            color: _C.success,
+                            background: _C.successSoft,
+                            onPressed: _isSharing ? null : () => _shareTest(),
+                          ),
+                          actionButton(
+                            icon: Icons.visibility_outlined,
+                            tooltip: 'Preview the paper',
+                            color: _C.primary,
+                            background: _C.primarySoft,
+                            onPressed: _previewPaper,
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
+                  const Spacer(),
                   SizedBox(
-                    height: 48,
+                    height: 42,
                     child: ElevatedButton.icon(
                       onPressed: ready ? _startExam : null,
-                      icon: const Icon(Icons.play_arrow_rounded, size: 22),
+                      icon: const Icon(Icons.play_arrow_rounded, size: 19),
                       label: const Text(
                         'Start',
                         style: TextStyle(
-                          fontSize: 15,
+                          fontSize: 13.5,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
@@ -2558,10 +2599,10 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
                         foregroundColor: Colors.white,
                         disabledBackgroundColor: const Color(0xFFE8EAF1),
                         disabledForegroundColor: _C.faint,
-                        padding: const EdgeInsets.symmetric(horizontal: 22),
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
                         elevation: 0,
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(12),
                         ),
                       ),
                     ),
@@ -2573,19 +2614,6 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
         ),
       ),
     );
-  }
-
-  String _bottomHint() {
-    if (_loadingPool) return 'Reading the question bank…';
-    if (_error != null) {
-      return _allQuestions.isEmpty
-          ? 'Fix the error above'
-          : 'Showing the last loaded questions';
-    }
-    if (_allQuestions.isEmpty) return 'Load a source above';
-    if (_scopedMcqs.isEmpty) return 'Choose chapters with MCQs';
-    if (_pickMode == _PickMode.manual) return 'Pick some questions';
-    return 'Choose how many questions';
   }
 
   // ── shared pieces ────────────────────────────────────────────────────────

@@ -8,6 +8,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:pi_qbank/config/app_config.dart';
 import 'package:pi_qbank/pages/mcq_test_page.dart';
 import 'package:pi_qbank/pages/short_question_page.dart';
+import 'package:pi_qbank/services/question_generator_google_sheet_service.dart';
 import 'package:pi_qbank/services/saved_test_helper.dart';
 import 'package:pi_qbank/services/test_share_service.dart';
 import 'package:pi_qbank/utils/ai_test_prompt.dart';
@@ -47,6 +48,7 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
   String _selectedLanguage = 'বাংলা';
   bool _isSharing = false;
   bool _isSaving = false;
+  bool _isUploading = false;
   bool _isPickingImages = false;
 
   late AnimationController _animationController;
@@ -427,6 +429,195 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
 
     FocusScope.of(context).unfocus();
     _navigateToTestPage(test);
+  }
+
+  static const List<String> _uploadClasses = [
+    'Class 6',
+    'Class 7',
+    'Class 8',
+    'Class (9-10) SSC',
+    'Class (11-12) HSC',
+  ];
+
+  static const List<String> _uploadSubjects = [
+    'Physics',
+    'Chemistry',
+    'Math',
+    'Biology',
+    'English',
+    'Bangla',
+  ];
+
+  Future<Map<String, String>?> _showUploadDialog() async {
+    String? selectedClass;
+    String? selectedSubject;
+    final chapter = TextEditingController();
+
+    Widget picker({
+      required String label,
+      required IconData icon,
+      required String? value,
+      required List<String> items,
+      required ValueChanged<String?> onChanged,
+    }) {
+      return Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFE7EAF3)),
+          color: const Color(0xFFFAFBFF),
+        ),
+        child: DropdownButtonFormField<String>(
+          decoration: InputDecoration(
+            labelText: label,
+            prefixIcon: Icon(icon, color: const Color(0xFF5B4FE9), size: 18),
+            border: InputBorder.none,
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          ),
+          isExpanded: true,
+          value: value,
+          items: items
+              .map(
+                (item) => DropdownMenuItem<String>(
+                  value: item,
+                  child: Text(item, style: const TextStyle(fontSize: 13)),
+                ),
+              )
+              .toList(),
+          onChanged: onChanged,
+          borderRadius: BorderRadius.circular(12),
+        ),
+      );
+    }
+
+    try {
+      return await showDialog<Map<String, String>>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setState) => AlertDialog(
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            title: const Text(
+              'Upload Questions to Server',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                picker(
+                  label: 'Class',
+                  icon: Icons.school_outlined,
+                  value: selectedClass,
+                  items: _uploadClasses,
+                  onChanged: (value) => setState(() => selectedClass = value),
+                ),
+                const SizedBox(height: 12),
+                picker(
+                  label: 'Subject',
+                  icon: Icons.menu_book_outlined,
+                  value: selectedSubject,
+                  items: _uploadSubjects,
+                  onChanged: (value) => setState(() => selectedSubject = value),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: chapter,
+                  decoration: InputDecoration(
+                    labelText: 'Chapter',
+                    prefixIcon: const Icon(
+                      Icons.bookmark_outline,
+                      color: Color(0xFF5B4FE9),
+                      size: 18,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final chapterName = chapter.text.trim();
+                  if (selectedClass == null ||
+                      selectedSubject == null ||
+                      chapterName.isEmpty) {
+                    _showError(
+                      'Select a class, subject and enter a chapter.',
+                    );
+                    return;
+                  }
+                  Navigator.of(dialogContext).pop({
+                    'class': selectedClass!,
+                    'subject': selectedSubject!,
+                    'chapter': chapterName,
+                  });
+                },
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF5B4FE9),
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('Upload'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      chapter.dispose();
+    }
+  }
+
+  Future<void> _uploadToServer() async {
+    final test = _prepareTest();
+    if (test == null) return;
+
+    final details = await _showUploadDialog();
+    if (details == null || !mounted) return;
+
+    setState(() => _isUploading = true);
+    try {
+      final isMcq = test.type == TestType.mcq;
+      final result = await QuestionGeneratorGoogleSheetService.uploadQuestions(
+        className: details['class']!,
+        subject: details['subject']!,
+        chapter: details['chapter']!,
+        questionType: test.type.label,
+        language: _selectedLanguage,
+        generatedTopic: test.topic,
+        generatedQuestions: isMcq
+            ? const <Map<String, String>>[]
+            : test.questions
+                .map(
+                  (question) => {
+                    'question': '${question['question'] ?? ''}',
+                    'answer': '${question['answer'] ?? ''}',
+                  },
+                )
+                .toList(),
+        generatedMcqs: isMcq
+            ? List<Map<String, dynamic>>.from(test.questions)
+            : const <Map<String, dynamic>>[],
+      );
+
+      if (!mounted) return;
+      if (result == 'SUCCESS') {
+        _showInfo('প্রশ্ন সার্ভারে আপলোড করা হয়েছে!');
+      } else {
+        _showError(result);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      _showError('আপলোড ব্যর্থ: $error');
+    } finally {
+      if (mounted) setState(() => _isUploading = false);
+    }
   }
 
   Future<void> _saveTest() async {
@@ -1412,144 +1603,120 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
     );
   }
 
-  Widget _buildActionButton() {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final start = _gradientAction(
-          colors: [Colors.teal.shade600, Colors.teal.shade800],
-          shadowColor: Colors.teal,
-          icon: _testType == TestType.creative
-              ? Icons.visibility_outlined
-              : Icons.assignment_turned_in_outlined,
-          label: _testType == TestType.creative ? 'Preview' : 'Start Test',
-          onPressed: _buildTest,
-        );
-
-        final share = _gradientAction(
-          colors: [Colors.indigo.shade500, Colors.indigo.shade700],
-          shadowColor: Colors.indigo,
-          icon: Icons.share_outlined,
-          label: 'Share Test',
-          onPressed: _isSharing || _testType == TestType.creative
-              ? null
-              : () => _shareTest(),
-          busy: _isSharing,
-        );
-
-        final save = _gradientAction(
-          colors: const [Color(0xFFD97706), Color(0xFFB45309)],
-          shadowColor: Colors.amber,
-          icon: Icons.save_outlined,
-          label: 'Save Test',
-          onPressed: _isSaving || _testType == TestType.creative
-              ? null
-              : () => _saveTest(),
-          busy: _isSaving,
-        );
-
-        final buttons = constraints.maxWidth < 430
-            ? Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  start,
-                  const SizedBox(height: 12),
-                  save,
-                  const SizedBox(height: 12),
-                  share,
-                ],
-              )
-            : Row(
-                children: [
-                  Expanded(child: start),
-                  const SizedBox(width: 12),
-                  Expanded(child: save),
-                  const SizedBox(width: 12),
-                  Expanded(child: share),
-                ],
-              );
-
-        if (_testType != TestType.creative) return buttons;
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            buttons,
-            const SizedBox(height: 12),
-            Text(
-              'Creative Questions can be previewed and copied, but sharing is '
-              'not supported yet.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: Colors.orange.shade800),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _gradientAction({
-    required List<Color> colors,
-    required Color shadowColor,
+  Widget _compactAction({
     required IconData icon,
     required String label,
+    required Color color,
+    required Color background,
     required VoidCallback? onPressed,
     bool busy = false,
   }) {
-    return Opacity(
-      opacity: onPressed == null && !busy ? 0.6 : 1,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 56),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(colors: colors),
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: shadowColor.withOpacity(0.3),
-              blurRadius: 12,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: ElevatedButton(
+    return Expanded(
+      child: SizedBox(
+        height: 46,
+        child: OutlinedButton.icon(
           onPressed: onPressed,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.transparent,
-            foregroundColor: Colors.white,
-            shadowColor: Colors.transparent,
-            minimumSize: const Size.fromHeight(56),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-          ),
-          child: busy
-              ? const SizedBox(
-                  height: 24,
-                  width: 24,
+          icon: busy
+              ? SizedBox(
+                  width: 15,
+                  height: 15,
                   child: CircularProgressIndicator(
-                    color: Colors.white,
-                    strokeWidth: 3,
+                    strokeWidth: 2,
+                    color: color,
                   ),
                 )
-              : Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(icon),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        label,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+              : Icon(icon, size: 16),
+          label: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+          ),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: color,
+            backgroundColor: background,
+            side: BorderSide(color: color.withOpacity(0.22)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+          ),
         ),
       ),
+    );
+  }
+
+  Widget _buildActionButton() {
+    final creative = _testType == TestType.creative;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: 48,
+          child: ElevatedButton.icon(
+            onPressed: _buildTest,
+            icon: Icon(
+              creative ? Icons.visibility_outlined : Icons.play_arrow_rounded,
+              size: 18,
+            ),
+            label: Text(
+              creative ? 'Preview' : 'Start Test',
+              style:
+                  const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF0F766E),
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          ),
+        ),
+        if (!creative) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              _compactAction(
+                icon: Icons.save_outlined,
+                label: 'Save',
+                color: const Color(0xFFB45309),
+                background: const Color(0xFFFFFBEB),
+                onPressed: _isSaving ? null : _saveTest,
+                busy: _isSaving,
+              ),
+              const SizedBox(width: 8),
+              _compactAction(
+                icon: Icons.share_outlined,
+                label: 'Share',
+                color: const Color(0xFF4F46E5),
+                background: const Color(0xFFEEF2FF),
+                onPressed: _isSharing ? null : _shareTest,
+                busy: _isSharing,
+              ),
+              const SizedBox(width: 8),
+              _compactAction(
+                icon: Icons.cloud_upload_outlined,
+                label: 'Upload',
+                color: const Color(0xFF0E7490),
+                background: const Color(0xFFECFEFF),
+                onPressed: _isUploading ? null : _uploadToServer,
+                busy: _isUploading,
+              ),
+            ],
+          ),
+        ] else ...[
+          const SizedBox(height: 8),
+          const Text(
+            'Creative Questions can be previewed and copied, but sharing is '
+            'not supported yet.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 11, color: Color(0xFFB45309)),
+          ),
+        ],
+      ],
     );
   }
 }
