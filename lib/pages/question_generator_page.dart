@@ -21,7 +21,11 @@ import 'package:pi_qbank/widgets/view_and_edit_questions_dialog.dart';
 import 'package:uuid/uuid.dart';
 
 class QuestionGeneratorPage extends StatefulWidget {
-  const QuestionGeneratorPage({super.key});
+  const QuestionGeneratorPage({super.key, this.embedded = false});
+
+  /// When true the page is hosted inside the combined question hub. Its app
+  /// bar and back interception are handled by the parent in that case.
+  final bool embedded;
 
   @override
   State<QuestionGeneratorPage> createState() => _QuestionGeneratorPageState();
@@ -57,6 +61,15 @@ class _QuestionGeneratorPageState extends State<QuestionGeneratorPage>
   late AnimationController _animationController;
   late Animation<double> _fadeAnimation;
   late Animation<Offset> _slideAnimation;
+
+  // One quiet palette for the whole screen: indigo action, soft surfaces,
+  // hairline borders and readable secondary text.
+  static const Color _brand = Color(0xFF5B4FE9);
+  static const Color _brandDeep = Color(0xFF3E32A8);
+  static const Color _canvas = Color(0xFFF6F7FB);
+  static const Color _line = Color(0xFFE7EAF3);
+  static const Color _ink = Color(0xFF0F172A);
+  static const Color _muted = Color(0xFF64748B);
 
   @override
   void initState() {
@@ -262,6 +275,39 @@ Respond in the following JSON format:
     }
   }
 
+  String _defaultBaseUrl(String provider) {
+    switch (provider) {
+      case 'openrouter':
+        return AppConfig.openRouterBaseUrl;
+      case 'openai':
+        return 'https://api.openai.com/v1';
+      default:
+        return 'https://generativelanguage.googleapis.com/v1beta';
+    }
+  }
+
+  String _resolveBaseUrl(SharedPreferences prefs, String provider) {
+    var baseUrl = prefs.getString('global_ai_base_url')?.trim() ?? '';
+    if (baseUrl.isEmpty) return _defaultBaseUrl(provider);
+
+    final isGoogleUrl = baseUrl.contains('generativelanguage.googleapis.com');
+    final isOpenRouterUrl = baseUrl.contains('openrouter.ai');
+    final isOpenAiUrl = baseUrl.contains('api.openai.com');
+
+    if (provider != 'google' && isGoogleUrl) return _defaultBaseUrl(provider);
+    if (provider == 'google' && (isOpenRouterUrl || isOpenAiUrl)) {
+      return _defaultBaseUrl(provider);
+    }
+    if (provider == 'openai' && isOpenRouterUrl) {
+      return _defaultBaseUrl(provider);
+    }
+    if (provider == 'openrouter' && isOpenAiUrl) {
+      return _defaultBaseUrl(provider);
+    }
+
+    return baseUrl;
+  }
+
   Future<void> _sendImageToGemini() async {
     if (_selectedImages.isEmpty || _selectedQuestionType == null) return;
 
@@ -276,16 +322,21 @@ Respond in the following JSON format:
 
     try {
       final prefs = await SharedPreferences.getInstance();
-      String provider = prefs.getString('global_ai_provider') ?? 'google';
+      final provider = prefs.getString('global_ai_provider') ?? 'google';
 
-      String? apiKey =
-          await getApiKey(); // Try to get API key from SharedPreferences
+      var apiKey = await getEffectiveApiKey(provider);
 
-      if (apiKey == null || apiKey.isEmpty) {
-        // If not found in SharedPreferences, use the default from AppConfig
-        apiKey = provider == 'openrouter'
-            ? AppConfig.openRouterApiKey
-            : AppConfig.geminiApiKey;
+      if (apiKey.isEmpty) {
+        switch (provider) {
+          case 'openrouter':
+            apiKey = AppConfig.openRouterApiKey;
+            break;
+          case 'google':
+            apiKey = AppConfig.geminiApiKey;
+            break;
+          default:
+            apiKey = '';
+        }
       }
 
       if (apiKey.isEmpty) {
@@ -317,16 +368,13 @@ Respond in the following JSON format:
       if (provider == 'openrouter' && !selectedModel.contains('/')) {
         selectedModel = AppConfig.openRouterModelId;
       }
-      final baseUrl = prefs.getString('global_ai_base_url') ??
-          (provider == 'openrouter'
-              ? AppConfig.openRouterBaseUrl
-              : 'https://generativelanguage.googleapis.com/v1beta');
+      final baseUrl = _resolveBaseUrl(prefs, provider);
 
       String cleanUrl = baseUrl.trim();
       if (cleanUrl.isEmpty) {
-        cleanUrl = 'https://generativelanguage.googleapis.com/v1beta';
+        cleanUrl = _defaultBaseUrl(provider);
       }
-      if (cleanUrl.endsWith('/')) {
+      while (cleanUrl.endsWith('/')) {
         cleanUrl = cleanUrl.substring(0, cleanUrl.length - 1);
       }
 
@@ -429,8 +477,7 @@ Respond in the following JSON format:
         body = {"model": selectedModel, "messages": messages};
       }
 
-      debugPrint('AI URL: $url');
-      debugPrint('AI Headers: $headers');
+      debugPrint('AI provider: $provider, model: $selectedModel');
 
       final response = await http.post(
         url,
@@ -493,9 +540,11 @@ Respond in the following JSON format:
         ),
       );
     } finally {
-      setState(() {
-        _isProcessingImage = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isProcessingImage = false;
+        });
+      }
     }
   }
 
@@ -507,23 +556,27 @@ Respond in the following JSON format:
             _aiResponse.contains('Error');
 
     return PopScope(
-      canPop: showInputForm,
-      onPopInvokedWithResult: (didPop, result) {
-        if (didPop) return;
-        setState(() {
-          _generatedQuestions.clear();
-          _generatedMcqs.clear();
-          _aiResponse = '';
-          _generatedTopic = '';
-          _answerVisibility.clear();
-        });
-      },
+      canPop: widget.embedded || showInputForm,
+      onPopInvokedWithResult: widget.embedded
+          ? (_, __) {}
+          : (didPop, result) {
+              if (didPop) return;
+              setState(() {
+                _generatedQuestions.clear();
+                _generatedMcqs.clear();
+                _aiResponse = '';
+                _generatedTopic = '';
+                _answerVisibility.clear();
+              });
+            },
       child: Scaffold(
-        backgroundColor: Colors.grey.shade50,
-        appBar: CustomAppBar(
-          title: 'Question Generator & Test',
-          centerTitle: true,
-        ),
+        backgroundColor: _canvas,
+        appBar: widget.embedded
+            ? null
+            : const CustomAppBar(
+                title: 'Question Generator & Test',
+                centerTitle: true,
+              ),
         body: AnimatedBuilder(
           animation: _animationController,
           builder: (context, child) {
@@ -533,29 +586,25 @@ Respond in the following JSON format:
                 position: _slideAnimation,
                 child: SingleChildScrollView(
                   controller: _scrollController, // Assign ScrollController
-                  padding: const EdgeInsets.all(20.0),
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 20),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
                       if (showInputForm) ...[
-                        // Header Section
-                        _buildHeaderSection(),
-                        const SizedBox(height: 24),
-
                         _buildUtilityActions(),
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 12),
 
                         // Configuration Section
                         _buildConfigurationSection(),
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 12),
 
                         // Image Section
                         _buildImageSection(),
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 12),
 
                         // Question Settings Section
                         _buildQuestionSettingsSection(),
-                        const SizedBox(height: 32),
+                        const SizedBox(height: 14),
 
                         // Action Buttons Section
                         _buildActionButtonsSection(),
@@ -564,7 +613,7 @@ Respond in the following JSON format:
                       // AI Response Display
                       if (!showInputForm) ...[
                         _buildModeSelector(),
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 12),
                         if (_selectedQuestionType == 'MCQ')
                           _selectedMode == 'Read'
                               ? _buildMCQResponseSection()
@@ -573,7 +622,7 @@ Respond in the following JSON format:
                           _buildAIResponseSection()
                         else
                           _buildTestReadySection(),
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 12),
                         _buildResultActionButtons(),
                       ],
                     ],
@@ -587,66 +636,109 @@ Respond in the following JSON format:
     );
   }
 
-  Widget _buildHeaderSection() {
+  Widget _softCard({
+    required Widget child,
+    EdgeInsets padding = const EdgeInsets.all(16),
+  }) {
     return Container(
-      padding: const EdgeInsets.all(24),
+      padding: padding,
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Colors.purple.shade600,
-            Colors.deepOrange.shade600,
-          ],
-        ),
-        borderRadius: BorderRadius.circular(20),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _line),
         boxShadow: [
           BoxShadow(
-            color: Colors.purple.withOpacity(0.3),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
+            color: const Color(0x0A0F172A),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
-      child: Column(
-        children: [
-          Icon(
-            Icons.lightbulb_outline,
-            size: 48,
-            color: Colors.white,
+      child: child,
+    );
+  }
+
+  Widget _sectionHeader(
+    IconData icon,
+    String title, {
+    String? subtitle,
+  }) {
+    return Row(
+      children: [
+        Container(
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            color: _brand.withOpacity(0.08),
+            borderRadius: BorderRadius.circular(9),
           ),
-          const SizedBox(height: 16),
-          Text(
-            'AI Question Generator',
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-              color: Colors.white,
-            ),
-            textAlign: TextAlign.center,
+          child: Icon(icon, color: _brand, size: 17),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: _ink,
+                ),
+              ),
+              if (subtitle != null) ...[
+                const SizedBox(height: 1),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11, color: _muted),
+                ),
+              ],
+            ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            'Generate questions, read answers, or take a test from one place',
-            style: TextStyle(
-              fontSize: 16,
-              color: Colors.white.withOpacity(0.9),
-              height: 1.4,
-            ),
-            textAlign: TextAlign.center,
+        ),
+      ],
+    );
+  }
+
+  Widget _quickAction({
+    required IconData icon,
+    required String label,
+    required Color color,
+    required VoidCallback onPressed,
+  }) {
+    return SizedBox(
+      height: 42,
+      child: OutlinedButton.icon(
+        onPressed: onPressed,
+        icon: Icon(icon, size: 17),
+        label: Text(
+          label,
+          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+        ),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: color,
+          backgroundColor: color.withOpacity(0.05),
+          side: BorderSide(color: color.withOpacity(0.25)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
           ),
-        ],
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+        ),
       ),
     );
   }
 
   Widget _buildUtilityActions() {
-    return Column(
+    return Row(
       children: [
-        SizedBox(
-          width: double.infinity,
-          height: 52,
-          child: OutlinedButton.icon(
+        Expanded(
+          child: _quickAction(
+            icon: Icons.analytics_outlined,
+            label: 'Analytics',
+            color: Colors.deepOrange.shade700,
             onPressed: () async {
               final results = await TestResultService.loadTestResults();
               if (!mounted) return;
@@ -659,37 +751,20 @@ Respond in the following JSON format:
                 ),
               );
             },
-            icon: const Icon(Icons.analytics_outlined),
-            label: const Text('View Test Analytics'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: Colors.deepOrange.shade700,
-              side: BorderSide(color: Colors.deepOrange.shade200),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-            ),
           ),
         ),
-        const SizedBox(height: 12),
-        SizedBox(
-          width: double.infinity,
-          height: 52,
-          child: OutlinedButton.icon(
+        const SizedBox(width: 10),
+        Expanded(
+          child: _quickAction(
+            icon: Icons.save_alt_outlined,
+            label: 'Saved Tests',
+            color: Colors.teal.shade700,
             onPressed: () {
               Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => const SavedTestsPage()),
               );
             },
-            icon: const Icon(Icons.save_alt_outlined),
-            label: const Text('View Saved Tests'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: Colors.teal.shade700,
-              side: BorderSide(color: Colors.teal.shade200),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-            ),
           ),
         ),
       ],
@@ -697,55 +772,17 @@ Respond in the following JSON format:
   }
 
   Widget _buildConfigurationSection() {
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.08),
-            blurRadius: 20,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
+    return _softCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.purple.shade50,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  Icons.settings,
-                  color: Colors.purple.shade600,
-                  size: 24,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Text(
-                'Question Configuration',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.grey.shade800,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-
-          // Question Type Dropdown
+          _sectionHeader(Icons.tune_rounded, 'Question Configuration'),
+          const SizedBox(height: 12),
           _buildStylishDropdown(
             label: 'Question Type',
             icon: Icons.assignment_outlined,
             value: _selectedQuestionType,
-            items: [
+            items: const [
               'Short Question',
               'Quiz Test',
               'Broad Question',
@@ -753,28 +790,22 @@ Respond in the following JSON format:
               'Fill In the Blanks',
             ],
             onChanged: (String? newValue) {
-              setState(() {
-                _selectedQuestionType = newValue;
-              });
+              setState(() => _selectedQuestionType = newValue);
             },
           ),
-          const SizedBox(height: 16),
-
-          // Language Dropdown
+          const SizedBox(height: 10),
           _buildStylishDropdown(
             label: 'Select Language',
             icon: Icons.language_outlined,
             value: _selectedLanguage,
-            items: ['English', 'বাংলা'],
+            items: const ['English', 'বাংলা'],
             onChanged: (String? newValue) {
               if (newValue != null) {
-                setState(() {
-                  _selectedLanguage = newValue;
-                });
+                setState(() => _selectedLanguage = newValue);
               }
             },
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 10),
           _buildModeSelector(),
         ],
       ),
@@ -782,60 +813,76 @@ Respond in the following JSON format:
   }
 
   Widget _buildModeSelector() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.purple.shade50,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.purple.shade100),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'After generation',
+    Widget modeChip({
+      required IconData icon,
+      required String label,
+      required bool selected,
+      required VoidCallback onTap,
+    }) {
+      return SizedBox(
+        height: 32,
+        child: ChoiceChip(
+          avatar: Icon(
+            icon,
+            size: 15,
+            color: selected ? _brand : _muted,
+          ),
+          label: Text(
+            label,
             style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: Colors.purple.shade800,
+              fontSize: 11.5,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: selected ? _brand : _muted,
             ),
           ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: ChoiceChip(
-                  avatar: const Icon(Icons.menu_book_outlined, size: 18),
-                  label: const Text('Read'),
-                  selected: _selectedMode == 'Read',
-                  onSelected: (_) => setState(() => _selectedMode = 'Read'),
-                  selectedColor: Colors.white,
-                  labelStyle: TextStyle(
-                    color: _selectedMode == 'Read'
-                        ? Colors.purple.shade700
-                        : Colors.grey.shade700,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: ChoiceChip(
-                  avatar: const Icon(Icons.play_arrow_outlined, size: 18),
-                  label: const Text('Take Test'),
-                  selected: _selectedMode == 'Take Test',
-                  onSelected: (_) =>
-                      setState(() => _selectedMode = 'Take Test'),
-                  selectedColor: Colors.white,
-                  labelStyle: TextStyle(
-                    color: _selectedMode == 'Take Test'
-                        ? Colors.purple.shade700
-                        : Colors.grey.shade700,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
+          selected: selected,
+          onSelected: (_) => onTap(),
+          selectedColor: Colors.white,
+          backgroundColor: Colors.transparent,
+          side: BorderSide(
+            color: selected ? _brand.withOpacity(0.35) : Colors.transparent,
+          ),
+          showCheckmark: false,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          visualDensity: VisualDensity.compact,
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF5F3FF),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE9E2FF)),
+      ),
+      child: Row(
+        children: [
+          const Text(
+            'After generation',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: _brandDeep,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: modeChip(
+              icon: Icons.menu_book_outlined,
+              label: 'Read',
+              selected: _selectedMode == 'Read',
+              onTap: () => setState(() => _selectedMode = 'Read'),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: modeChip(
+              icon: Icons.play_arrow_outlined,
+              label: 'Take Test',
+              selected: _selectedMode == 'Take Test',
+              onTap: () => setState(() => _selectedMode = 'Take Test'),
+            ),
           ),
         ],
       ),
@@ -851,81 +898,55 @@ Respond in the following JSON format:
   }) {
     return Container(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
-        color: Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _line),
+        color: const Color(0xFFFAFBFF),
       ),
       child: DropdownButtonFormField<String>(
+        isDense: true,
         decoration: InputDecoration(
           labelText: label,
-          prefixIcon: Icon(icon, color: Colors.purple.shade600),
+          labelStyle: const TextStyle(fontSize: 12, color: _muted),
+          prefixIcon: Icon(icon, color: _brand, size: 18),
           border: InputBorder.none,
           contentPadding:
-              const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+              const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         ),
         value: value,
-        items: items.map<DropdownMenuItem<String>>((String item) {
-          return DropdownMenuItem<String>(
-            value: item,
-            child: Text(item, style: const TextStyle(fontSize: 16)),
-          );
-        }).toList(),
+        items: items
+            .map(
+              (item) => DropdownMenuItem<String>(
+                value: item,
+                child: Text(item, style: const TextStyle(fontSize: 13.5)),
+              ),
+            )
+            .toList(),
         onChanged: onChanged,
         dropdownColor: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        icon: Icon(Icons.keyboard_arrow_down, color: Colors.purple.shade600),
+        borderRadius: BorderRadius.circular(14),
+        icon: const Icon(
+          Icons.keyboard_arrow_down_rounded,
+          color: _brand,
+          size: 18,
+        ),
       ),
     );
   }
 
   Widget _buildImageSection() {
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.08),
-            blurRadius: 20,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
+    return _softCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.green.shade50,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  Icons.image_outlined,
-                  color: Colors.green.shade600,
-                  size: 24,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Text(
-                'Upload Image',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.grey.shade800,
-                ),
-              ),
-            ],
+          _sectionHeader(
+            Icons.image_outlined,
+            'Upload Images',
+            subtitle: 'Add a photo or take one',
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 10),
           _buildImagePickerCard(),
-
-          // AI Processing Status
           if (_selectedImages.isNotEmpty) ...[
-            const SizedBox(height: 20),
+            const SizedBox(height: 10),
             if (_isProcessingImage)
               _buildProcessingIndicator()
             else if (_aiResponse.isNotEmpty)
@@ -938,41 +959,39 @@ Respond in the following JSON format:
 
   Widget _buildProcessingIndicator() {
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Colors.blue.shade50,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: Colors.blue.shade100),
       ),
       child: Row(
         children: [
           SizedBox(
-            width: 24,
-            height: 24,
+            width: 18,
+            height: 18,
             child: CircularProgressIndicator(
-              strokeWidth: 3,
+              strokeWidth: 2.5,
               valueColor: AlwaysStoppedAnimation<Color>(Colors.blue.shade600),
             ),
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                const Text(
                   'Processing Image...',
                   style: TextStyle(
-                    fontSize: 16,
+                    fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: Colors.blue.shade800,
+                    color: Color(0xFF1E40AF),
                   ),
                 ),
+                const SizedBox(height: 1),
                 Text(
                   'AI is analyzing your image to generate questions',
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: Colors.blue.shade600,
-                  ),
+                  style: TextStyle(fontSize: 11, color: Colors.blue.shade700),
                 ),
               ],
             ),
@@ -987,20 +1006,20 @@ Respond in the following JSON format:
     final Color statusColor = isError ? Colors.red : Colors.green;
 
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: statusColor.withOpacity(0.05),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: statusColor.withOpacity(0.4)),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: statusColor.withOpacity(0.35)),
       ),
       child: Row(
         children: [
           Icon(
             isError ? Icons.error_outline : Icons.check_circle_outline,
-            color: statusColor.withOpacity(0.6),
-            size: 24,
+            color: statusColor.withOpacity(0.75),
+            size: 20,
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1008,18 +1027,19 @@ Respond in the following JSON format:
                 Text(
                   isError ? 'Generation Failed' : 'Successfully Generated',
                   style: TextStyle(
-                    fontSize: 16,
+                    fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: statusColor.withOpacity(0.8),
+                    color: statusColor.withOpacity(0.85),
                   ),
                 ),
+                const SizedBox(height: 1),
                 Text(
                   isError
                       ? 'Please try again with a different image'
                       : 'Questions are ready! Expand each question to reveal its answer.',
                   style: TextStyle(
-                    fontSize: 14,
-                    color: statusColor.withOpacity(0.6),
+                    fontSize: 11,
+                    color: statusColor.withOpacity(0.65),
                   ),
                 ),
               ],
@@ -1031,102 +1051,74 @@ Respond in the following JSON format:
   }
 
   Widget _buildQuestionSettingsSection() {
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.08),
-            blurRadius: 20,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
+    return _softCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _sectionHeader(Icons.tune_rounded, 'Question Settings'),
+          const SizedBox(height: 12),
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.orange.shade50,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  Icons.format_list_numbered,
-                  color: Colors.orange.shade600,
-                  size: 24,
+              Expanded(
+                child: _buildStylishTextField(
+                  label: 'Number of Questions',
+                  icon: Icons.quiz_outlined,
+                  keyboardType: TextInputType.number,
+                  onChanged: (value) {
+                    setState(() {
+                      _numberOfQuestions = int.tryParse(value);
+                    });
+                  },
                 ),
               ),
-              const SizedBox(width: 16),
-              Text(
-                'Question Settings',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.grey.shade800,
+              const SizedBox(width: 10),
+              Expanded(
+                child: _buildStylishTextField(
+                  label: 'Test Time',
+                  icon: Icons.timer_outlined,
+                  keyboardType: TextInputType.number,
+                  controller: _testTimeController,
+                  onChanged: (value) {
+                    setState(() {
+                      _testTimeInMinutes = int.tryParse(value);
+                    });
+                  },
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 24),
-          _buildStylishTextField(
-            label: 'Number of Questions',
-            icon: Icons.quiz_outlined,
-            keyboardType: TextInputType.number,
-            onChanged: (value) {
-              setState(() {
-                _numberOfQuestions = int.tryParse(value);
-              });
-            },
-          ),
-          const SizedBox(height: 16),
-          _buildStylishTextField(
-            label: 'Test Time (minutes)',
-            icon: Icons.timer_outlined,
-            keyboardType: TextInputType.number,
-            controller: _testTimeController,
-            onChanged: (value) {
-              setState(() {
-                _testTimeInMinutes = int.tryParse(value);
-              });
-            },
-          ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 6),
           Theme(
             data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
             child: ExpansionTile(
-              tilePadding: const EdgeInsets.symmetric(horizontal: 16),
-              collapsedBackgroundColor: Colors.grey.shade50,
-              backgroundColor: Colors.grey.shade50,
+              tilePadding: const EdgeInsets.symmetric(horizontal: 2),
+              collapsedBackgroundColor: Colors.transparent,
+              backgroundColor: Colors.transparent,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(color: Colors.grey.shade200),
+                borderRadius: BorderRadius.circular(12),
               ),
-              title: Text(
-                'Advanced Settings',
+              title: const Text(
+                'Advanced settings',
                 style: TextStyle(
-                  fontSize: 16,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w600,
-                  color: Colors.grey.shade700,
+                  color: _muted,
                 ),
               ),
-              leading: Icon(Icons.api_outlined, color: Colors.purple.shade600),
+              leading: Icon(Icons.tune_rounded, size: 18, color: _brand),
               trailing: Icon(
                 _showAdvancedSettings
-                    ? Icons.keyboard_arrow_up
-                    : Icons.keyboard_arrow_down,
-                color: Colors.purple.shade600,
+                    ? Icons.keyboard_arrow_up_rounded
+                    : Icons.keyboard_arrow_down_rounded,
+                size: 18,
+                color: _brand,
               ),
               onExpansionChanged: (expanded) {
                 setState(() => _showAdvancedSettings = expanded);
               },
               children: [
                 Padding(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.fromLTRB(2, 0, 2, 4),
                   child: _buildStylishTextField(
                     label: 'Custom AI Instruction',
                     icon: Icons.text_snippet_outlined,
@@ -1154,19 +1146,20 @@ Respond in the following JSON format:
   }) {
     return Container(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200),
-        color: Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _line),
+        color: const Color(0xFFFAFBFF),
       ),
       child: TextField(
         controller: controller,
         maxLines: maxLines,
         decoration: InputDecoration(
           labelText: label,
-          prefixIcon: Icon(icon, color: Colors.orange.shade600),
+          labelStyle: const TextStyle(fontSize: 12, color: _muted),
+          prefixIcon: Icon(icon, color: _brand, size: 18),
           border: InputBorder.none,
           contentPadding:
-              const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+              const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         ),
         keyboardType: keyboardType,
         onChanged: onChanged,
@@ -1175,58 +1168,42 @@ Respond in the following JSON format:
   }
 
   Widget _buildActionButtonsSection() {
-    return Column(
-      children: [
-        // Generate Button
-        Container(
-          width: double.infinity,
-          height: 56,
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [Colors.purple.shade600, Colors.purple.shade800],
-            ),
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.purple.withOpacity(0.3),
-                blurRadius: 12,
-                offset: const Offset(0, 6),
-              ),
-            ],
-          ),
-          child: ElevatedButton.icon(
-            onPressed: (_selectedImages.isNotEmpty &&
-                    _selectedQuestionType != null &&
-                    _numberOfQuestions != null &&
-                    _numberOfQuestions! > 0 &&
-                    !_isProcessingImage)
-                ? _sendImageToGemini
-                : null,
-            icon: _isProcessingImage
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                    ),
-                  )
-                : const Icon(Icons.auto_awesome, size: 24),
-            label: Text(
-              _isProcessingImage ? 'Generating...' : 'Generate Questions',
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.transparent,
-              foregroundColor: Colors.white,
-              shadowColor: Colors.transparent,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-            ),
+    final ready = _selectedImages.isNotEmpty &&
+        _selectedQuestionType != null &&
+        _numberOfQuestions != null &&
+        _numberOfQuestions! > 0 &&
+        !_isProcessingImage;
+
+    return SizedBox(
+      width: double.infinity,
+      height: 46,
+      child: ElevatedButton.icon(
+        onPressed: ready ? _sendImageToGemini : null,
+        icon: _isProcessingImage
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                ),
+              )
+            : const Icon(Icons.auto_awesome_rounded, size: 18),
+        label: Text(
+          _isProcessingImage ? 'Generating...' : 'Generate Questions',
+          style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+        ),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: _brand,
+          foregroundColor: Colors.white,
+          disabledBackgroundColor: const Color(0xFFE2E8F0),
+          disabledForegroundColor: Colors.grey.shade500,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
           ),
         ),
-      ],
+      ),
     );
   }
 
@@ -1237,32 +1214,36 @@ Respond in the following JSON format:
             : _generatedQuestions.length);
 
     return Container(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Colors.green.shade50, Colors.teal.shade50],
+        gradient: const LinearGradient(
+          colors: [Color(0xFFECFDF5), Color(0xFFF0FDFA)],
         ),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.green.shade200),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFA7F3D0)),
       ),
       child: Column(
         children: [
-          Icon(Icons.play_circle_outline,
-              size: 56, color: Colors.green.shade700),
-          const SizedBox(height: 12),
-          Text(
+          const Icon(Icons.play_circle_outline,
+              size: 36, color: Color(0xFF047857)),
+          const SizedBox(height: 8),
+          const Text(
             'Your test is ready',
             style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-              color: Colors.green.shade900,
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF065F46),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 4),
           Text(
             '$questionCount questions are prepared. Your answers will stay hidden while you take the test.',
             textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.green.shade800, height: 1.4),
+            style: const TextStyle(
+              color: Color(0xFF047857),
+              fontSize: 12,
+              height: 1.35,
+            ),
           ),
         ],
       ),
@@ -1276,36 +1257,36 @@ Respond in the following JSON format:
           _buildResultActionButton(
             label: 'Take Test Instead',
             icon: Icons.play_arrow,
-            colors: [Colors.green.shade600, Colors.green.shade800],
+            colors: const [Colors.green, Colors.green],
             onPressed: () => setState(() => _selectedMode = 'Take Test'),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
         ],
         _buildResultActionButton(
           label: 'View & Edit Questions',
           icon: Icons.edit_note,
-          colors: [Colors.purple.shade600, Colors.deepPurple.shade800],
+          colors: const [Color(0xFF7C3AED), Color(0xFF6D28D9)],
           onPressed: _viewAndEditQuestions,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 8),
         _buildResultActionButton(
           label: 'Save Test for Later',
           icon: Icons.save,
-          colors: [Colors.orange.shade600, Colors.deepOrange.shade800],
+          colors: const [Color(0xFFEA580C), Color(0xFFC2410C)],
           onPressed: _saveTest,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 8),
         _buildResultActionButton(
           label: 'Start Test',
           icon: Icons.play_arrow,
-          colors: [Colors.blue.shade600, Colors.indigo.shade800],
+          colors: const [Color(0xFF2563EB), Color(0xFF1D4ED8)],
           onPressed: _startTest,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 8),
         _buildResultActionButton(
           label: 'Upload to Server',
           icon: Icons.cloud_upload,
-          colors: [Colors.deepPurple.shade600, Colors.purple.shade800],
+          colors: const [Color(0xFF4F46E5), Color(0xFF4338CA)],
           onPressed: _uploadTestToServer,
         ),
       ],
@@ -1318,33 +1299,22 @@ Respond in the following JSON format:
     required List<Color> colors,
     required VoidCallback onPressed,
   }) {
-    return Container(
+    return SizedBox(
       width: double.infinity,
-      height: 56,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(colors: colors),
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: colors.first.withOpacity(0.25),
-            blurRadius: 12,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
+      height: 44,
       child: ElevatedButton.icon(
         onPressed: onPressed,
-        icon: Icon(icon, size: 24),
+        icon: Icon(icon, size: 17),
         label: Text(
           label,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
         ),
         style: ElevatedButton.styleFrom(
-          backgroundColor: Colors.transparent,
+          backgroundColor: colors.first,
           foregroundColor: Colors.white,
-          shadowColor: Colors.transparent,
+          elevation: 0,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(12),
           ),
         ),
       ),
@@ -1374,12 +1344,17 @@ Respond in the following JSON format:
     switch (_selectedQuestionType) {
       case 'MCQ':
         testPage = MCQTestPage(
-          numberOfQuestions: _numberOfQuestions!,
+          numberOfQuestions: _generatedMcqs.isNotEmpty
+              ? _generatedMcqs.length
+              : _numberOfQuestions!,
           testTimeInMinutes: _testTimeInMinutes!,
           selectedImages: _selectedImages,
           aiResponse: _aiResponse,
-          language: _selectedLanguage,
+          language: _selectedLanguage == 'বাংলা' ? 'Bangla' : 'English',
+          showAllQuestions: true,
+          liveExamOptions: true,
           isFromCloud: false,
+          aiTopic: _generatedTopic,
         );
         break;
       case 'Fill In the Blanks':
@@ -1456,6 +1431,42 @@ Respond in the following JSON format:
     );
   }
 
+  List<String> _splitQuestionsForEditing(String response) {
+    final trimmed = response.trim();
+    if (trimmed.isEmpty) return const [];
+
+    var starts = RegExp(
+      r'^[ \t]*(?:[০-৯]+|[0-9]+)[.)][ \t]*',
+      multiLine: true,
+    ).allMatches(trimmed).toList();
+
+    if (starts.isEmpty) {
+      starts = RegExp(
+        r'^[ \t]*(?:প্রশ্ন|Question)\s*[:.]\s*',
+        multiLine: true,
+        caseSensitive: false,
+      ).allMatches(trimmed).toList();
+    }
+
+    if (starts.isNotEmpty) {
+      final blocks = <String>[];
+      for (var i = 0; i < starts.length; i++) {
+        final start = starts[i].start;
+        final end =
+            i + 1 < starts.length ? starts[i + 1].start : trimmed.length;
+        final block = trimmed.substring(start, end).trim();
+        if (block.isNotEmpty) blocks.add(block);
+      }
+      return blocks;
+    }
+
+    return trimmed
+        .split(RegExp(r'\n\s*\n+'))
+        .map((block) => block.trim())
+        .where((block) => block.isNotEmpty)
+        .toList();
+  }
+
   Future<void> _viewAndEditQuestions() async {
     if (_aiResponse.isEmpty) return;
 
@@ -1469,7 +1480,10 @@ Respond in the following JSON format:
       }
       for (final question in jsonResponse['questions']) {
         final questionText = question['question'] ?? 'No question text';
-        final Map<String, dynamic> options = question['options'] ?? {};
+        final rawOptions = question['options'];
+        final options = rawOptions is Map
+            ? Map<String, dynamic>.from(rawOptions)
+            : <String, dynamic>{};
         final correctAnswer = question['correct_answer'] ?? 'N/A';
         var fullQuestion = questionText.toString();
         options.forEach((key, value) {
@@ -1481,7 +1495,7 @@ Respond in the following JSON format:
         });
       }
     } catch (_) {
-      final questionBlocks = _aiResponse.trim().split(RegExp(r'\n\s*\n+'));
+      final questionBlocks = _splitQuestionsForEditing(_aiResponse);
       for (final block in questionBlocks) {
         if (block.trim().isEmpty) continue;
         final questionLines = <String>[];
@@ -1503,8 +1517,9 @@ Respond in the following JSON format:
           }
         }
         var question = questionLines.join(' ').trim();
-        question =
-            question.replaceFirst(RegExp(r'^\d+\.\s*|^[০-৯]+\.\s*'), '').trim();
+        question = question
+            .replaceFirst(RegExp(r'^(?:[0-9]+|[০-৯]+)[.)]\s*'), '')
+            .trim();
         if (question.isNotEmpty) {
           parsedQuestions.add({
             'question': _stripMarkdown(question),
@@ -1565,211 +1580,189 @@ Respond in the following JSON format:
     );
   }
 
-  Widget _buildImagePickerCard() {
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.shade200, width: 2),
-        color: Colors.grey.shade50,
+  Widget _imagePickerAction(
+    IconData icon,
+    String label,
+    VoidCallback onPressed,
+  ) {
+    return SizedBox(
+      height: 38,
+      child: OutlinedButton.icon(
+        onPressed: onPressed,
+        icon: Icon(icon, size: 16),
+        label: Text(
+          label,
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+        ),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: _brand,
+          side: BorderSide(color: _brand.withOpacity(0.22)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(11),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+        ),
       ),
-      child: Column(
-        children: [
-          if (_selectedImages.isEmpty) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-              child: Column(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      color: Colors.purple.shade50,
-                      borderRadius: BorderRadius.circular(50),
-                    ),
-                    child: Icon(
-                      Icons.image_search_outlined,
-                      size: 48,
-                      color: Colors.purple.shade600,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Add an Image to Generate Questions',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.grey.shade700,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Choose from gallery or take a new photo',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: Colors.grey.shade500,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      onPressed: _pickImage,
-                      icon: const Icon(Icons.photo_library_outlined, size: 20),
-                      label: const Text(
-                        'Choose File',
-                        style: TextStyle(
-                            fontSize: 14, fontWeight: FontWeight.w600),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        foregroundColor: Colors.purple.shade700,
-                        backgroundColor: Colors.purple.shade50,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          side: BorderSide(color: Colors.purple.shade200),
-                        ),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      onPressed: _takePhoto,
-                      icon: const Icon(Icons.camera_alt_outlined, size: 20),
-                      label: const Text(
-                        'Take Photo',
-                        style: TextStyle(
-                            fontSize: 14, fontWeight: FontWeight.w600),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        foregroundColor: Colors.green.shade700,
-                        backgroundColor: Colors.green.shade50,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          side: BorderSide(color: Colors.green.shade200),
-                        ),
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ] else
-            Column(
+    );
+  }
+
+  Widget _buildImagePickerCard() {
+    final decoration = BoxDecoration(
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: _line),
+      color: const Color(0xFFFAFBFF),
+    );
+
+    if (_selectedImages.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(12),
+        decoration: decoration,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               children: [
-                SizedBox(
-                  height: 200,
-                  child: ListView.builder(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: _selectedImages.length,
-                    itemBuilder: (context, index) {
-                      return Padding(
-                        padding: const EdgeInsets.all(8.0),
-                        child: Stack(
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(16),
-                              child: Image.file(
-                                File(_selectedImages[index].path),
-                                height: 180,
-                                width: 180,
-                                fit: BoxFit.cover,
-                              ),
-                            ),
-                            Positioned(
-                              top: 5,
-                              right: 5,
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(20),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withOpacity(0.2),
-                                      blurRadius: 8,
-                                      offset: const Offset(0, 2),
-                                    ),
-                                  ],
-                                ),
-                                child: IconButton(
-                                  icon: const Icon(Icons.close, size: 20),
-                                  onPressed: () {
-                                    setState(() {
-                                      _selectedImages.removeAt(index);
-                                      _selectedImageMimeTypes.removeAt(index);
-                                      _aiResponse = '';
-                                      _generatedMcqs.clear();
-                                      _generatedQuestions.clear();
-                                      _answerVisibility.clear();
-                                    });
-                                  },
-                                  style: IconButton.styleFrom(
-                                    foregroundColor: Colors.grey.shade700,
-                                    padding: const EdgeInsets.all(8),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: _brand.withOpacity(0.08),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    Icons.image_outlined,
+                    color: _brand,
+                    size: 18,
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                  child: Row(
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          onPressed: _pickImage,
-                          icon: const Icon(Icons.photo_library_outlined,
-                              size: 18),
-                          label: const Text('Add More'),
-                          style: ElevatedButton.styleFrom(
-                            foregroundColor: Colors.blue.shade700,
-                            backgroundColor: Colors.blue.shade50,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              side: BorderSide(color: Colors.blue.shade200),
-                            ),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                          ),
+                      const Text(
+                        'Add photos',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: _ink,
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          onPressed: _takePhoto,
-                          icon: const Icon(Icons.camera_alt_outlined, size: 18),
-                          label: const Text('Take Photo'),
-                          style: ElevatedButton.styleFrom(
-                            foregroundColor: Colors.green.shade700,
-                            backgroundColor: Colors.green.shade50,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              side: BorderSide(color: Colors.green.shade200),
-                            ),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                          ),
-                        ),
+                      const SizedBox(height: 1),
+                      Text(
+                        'Choose from gallery or take a new photo',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11, color: _muted),
                       ),
                     ],
                   ),
                 ),
               ],
             ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _imagePickerAction(
+                    Icons.photo_library_outlined,
+                    'Gallery',
+                    _pickImage,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _imagePickerAction(
+                    Icons.camera_alt_outlined,
+                    'Camera',
+                    _takePhoto,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
+      decoration: decoration,
+      child: Column(
+        children: [
+          SizedBox(
+            height: 96,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              itemCount: _selectedImages.length,
+              itemBuilder: (context, index) {
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Stack(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(11),
+                        child: Image.file(
+                          File(_selectedImages[index].path),
+                          height: 88,
+                          width: 88,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                      Positioned(
+                        top: 3,
+                        right: 3,
+                        child: InkWell(
+                          onTap: () {
+                            setState(() {
+                              _selectedImages.removeAt(index);
+                              _selectedImageMimeTypes.removeAt(index);
+                              _aiResponse = '';
+                              _generatedMcqs.clear();
+                              _generatedQuestions.clear();
+                              _answerVisibility.clear();
+                            });
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.all(3),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withOpacity(0.92),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.close_rounded,
+                              size: 15,
+                              color: Color(0xFF334155),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: _imagePickerAction(
+                  Icons.add_photo_alternate_outlined,
+                  'Add More',
+                  _pickImage,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _imagePickerAction(
+                  Icons.camera_alt_outlined,
+                  'Camera',
+                  _takePhoto,
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -1779,14 +1772,26 @@ Respond in the following JSON format:
     try {
       String cleanedResponse =
           response.replaceAll('```json\n', '').replaceAll('```', '').trim();
-      final Map<String, dynamic> decodedResponse = json.decode(cleanedResponse);
-      _generatedTopic = decodedResponse['topic'] ?? 'Generated MCQs';
-      _generatedMcqs =
-          List<Map<String, dynamic>>.from(decodedResponse['questions'] ?? []);
+      final decoded = json.decode(cleanedResponse);
+      if (decoded is! Map) {
+        throw const FormatException('MCQ response is not a JSON object.');
+      }
+      final decodedResponse = Map<String, dynamic>.from(decoded);
+      _generatedTopic =
+          decodedResponse['topic']?.toString() ?? 'Generated MCQs';
+      final rawQuestions = decodedResponse['questions'];
+      _generatedMcqs = rawQuestions is List
+          ? rawQuestions
+              .whereType<Map>()
+              .map((question) => Map<String, dynamic>.from(question))
+              .toList()
+          : <Map<String, dynamic>>[];
+      _answerVisibility.clear();
       for (int i = 0; i < _generatedMcqs.length; i++) {
         _answerVisibility[i] = false;
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _aiResponse = 'Error parsing MCQs: ${e.toString()}';
         _generatedMcqs = [];
@@ -2130,11 +2135,14 @@ Respond in the following JSON format:
           itemBuilder: (context, index) {
             final mcq = _generatedMcqs[index];
             final questionText =
-                mcq['question'] as String? ?? 'No question text provided';
-            final options = mcq['options'] as Map<String, dynamic>? ?? {};
-            final correctAnswerKey = mcq['correct_answer'] as String? ?? '';
+                mcq['question']?.toString() ?? 'No question text provided';
+            final rawOptions = mcq['options'];
+            final options = rawOptions is Map
+                ? Map<String, dynamic>.from(rawOptions)
+                : <String, dynamic>{};
+            final correctAnswerKey = mcq['correct_answer']?.toString() ?? '';
             final correctAnswerText =
-                options[correctAnswerKey] as String? ?? 'Not available';
+                options[correctAnswerKey]?.toString() ?? 'Not available';
             final isAnswerVisible = _answerVisibility[index] ?? false;
 
             return Container(
@@ -2306,45 +2314,6 @@ Respond in the following JSON format:
             );
           },
         ),
-        // Upload to Server Button
-        if (_aiResponse.isNotEmpty &&
-            !_isProcessingImage &&
-            !_aiResponse.contains('Error')) ...[
-          const SizedBox(height: 16),
-          Container(
-            width: double.infinity,
-            height: 56,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [Colors.deepPurple.shade600, Colors.purple.shade800],
-              ),
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.deepPurple.withOpacity(0.3),
-                  blurRadius: 12,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-            ),
-            child: ElevatedButton.icon(
-              onPressed: _uploadTestToServer, // New method for uploading
-              icon: const Icon(Icons.cloud_upload, size: 24),
-              label: const Text(
-                'Upload to Server',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.transparent,
-                foregroundColor: Colors.white,
-                shadowColor: Colors.transparent,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
-            ),
-          ),
-        ],
       ],
     );
   }

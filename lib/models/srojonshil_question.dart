@@ -7,10 +7,16 @@ class SubQuestion {
 
   factory SubQuestion.fromJson(Map<String, dynamic> json) {
     return SubQuestion(
-      label: json['label'] as String,
-      text: json['text'] as String,
-      marks: json['marks'] as int,
+      label: json['label']?.toString() ?? '',
+      text: json['text']?.toString() ?? '',
+      marks: _parseMarks(json['marks']),
     );
+  }
+
+  static int _parseMarks(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString() ?? '') ?? 0;
   }
 
   Map<String, dynamic> toJson() {
@@ -34,13 +40,24 @@ class SrojonshilQuestion {
   });
 
   factory SrojonshilQuestion.fromJson(Map<String, dynamic> json) {
-    var list = json['sub_questions'] as List;
-    List<SubQuestion> subQuestionsList =
-        list.map((i) => SubQuestion.fromJson(i)).toList();
+    final rawSubQuestions = json['sub_questions'];
+    final subQuestionsList = rawSubQuestions is List
+        ? rawSubQuestions
+            .whereType<Map>()
+            .map((i) => SubQuestion.fromJson(Map<String, dynamic>.from(i)))
+            .toList()
+        : <SubQuestion>[];
+
+    final rawNumber = json['question_number'];
+    final questionNumber = rawNumber is int
+        ? rawNumber
+        : rawNumber is num
+            ? rawNumber.toInt()
+            : int.tryParse(rawNumber?.toString() ?? '') ?? 0;
 
     return SrojonshilQuestion(
-      questionNumber: json['question_number'] as int,
-      stem: json['stem'] as String,
+      questionNumber: questionNumber,
+      stem: json['stem']?.toString() ?? '',
       subQuestions: subQuestionsList,
     );
   }

@@ -28,7 +28,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// produce an exam whose score is fiction. Printing them as a paper is a
 /// different job, and the paper generator already does it.
 class CloudTestsPage extends StatefulWidget {
-  const CloudTestsPage({super.key});
+  const CloudTestsPage({super.key, this.embedded = false});
+
+  /// When true the page is hosted inside the combined question hub. The
+  /// parent supplies the app bar and handles back navigation in that case.
+  final bool embedded;
 
   /// Same deployment the web uploader posts to.
   static const String scriptUrl =
@@ -978,32 +982,36 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
   Widget build(BuildContext context) {
     final picked = _selected;
     return PopScope(
-      canPop: _currentStep == 0,
-      onPopInvokedWithResult: (didPop, result) {
-        if (!didPop) {
-          setState(() => _currentStep = 0);
-        }
-      },
+      canPop: widget.embedded || _currentStep == 0,
+      onPopInvokedWithResult: widget.embedded
+          ? (_, __) {}
+          : (didPop, result) {
+              if (!didPop) {
+                setState(() => _currentStep = 0);
+              }
+            },
       child: Scaffold(
         backgroundColor: _C.canvas,
-        appBar: CustomAppBar(
-          title: 'Online Exam',
-          leading: _currentStep == 1
-              ? IconButton(
-                  icon: const Icon(Icons.arrow_back),
-                  tooltip: 'Back to Source',
-                  onPressed: () => setState(() => _currentStep = 0),
-                )
-              : null,
-          actions: [
-            if (_hasSomethingToReset)
-              IconButton(
-                onPressed: _confirmReset,
-                tooltip: 'Start over',
-                icon: const Icon(Icons.restart_alt_rounded),
+        appBar: widget.embedded
+            ? null
+            : CustomAppBar(
+                title: 'Online Exam',
+                leading: _currentStep == 1
+                    ? IconButton(
+                        icon: const Icon(Icons.arrow_back),
+                        tooltip: 'Back to Source',
+                        onPressed: () => setState(() => _currentStep = 0),
+                      )
+                    : null,
+                actions: [
+                  if (_hasSomethingToReset)
+                    IconButton(
+                      onPressed: _confirmReset,
+                      tooltip: 'Start over',
+                      icon: const Icon(Icons.restart_alt_rounded),
+                    ),
+                ],
               ),
-          ],
-        ),
         body: SafeArea(
           top: false,
           bottom: false,
@@ -1019,6 +1027,39 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (widget.embedded) ...[
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              if (_currentStep == 1)
+                                IconButton(
+                                  onPressed: () =>
+                                      setState(() => _currentStep = 0),
+                                  tooltip: 'Back to Source',
+                                  icon: const Icon(Icons.arrow_back_rounded),
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: const Color(0xFFF1F5F9),
+                                    foregroundColor: _C.ink,
+                                    minimumSize: const Size(36, 36),
+                                  ),
+                                ),
+                              if (_hasSomethingToReset) ...[
+                                const SizedBox(width: 8),
+                                IconButton(
+                                  onPressed: _confirmReset,
+                                  tooltip: 'Start over',
+                                  icon: const Icon(Icons.restart_alt_rounded),
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: _C.primarySoft,
+                                    foregroundColor: _C.primary,
+                                    minimumSize: const Size(36, 36),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                        ],
                         _stepSelector(),
                         if (_currentStep == 0) ...[
                           _sourceCard(),

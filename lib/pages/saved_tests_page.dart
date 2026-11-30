@@ -64,6 +64,8 @@ class _SavedTestsPageState extends State<SavedTestsPage> {
           selectedImages: test.selectedImages,
           aiResponse: test.aiResponse,
           language: test.language,
+          showAllQuestions: true,
+          liveExamOptions: true,
           savedTestId: test.id,
         );
         break;

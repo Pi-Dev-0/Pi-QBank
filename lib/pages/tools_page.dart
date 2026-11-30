@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:pi_qbank/pages/exam_paper_builder_page.dart';
 import 'package:pi_qbank/widgets/custom_app_bar.dart';
-import 'package:pi_qbank/pages/question_generator_page.dart';
+import 'package:pi_qbank/pages/questions_hub_page.dart';
 import 'package:pi_qbank/pages/newspaper_list_page.dart';
 import 'package:pi_qbank/pages/notes_remainder_page.dart';
 import 'package:pi_qbank/pages/educational_links_page.dart';
@@ -9,7 +9,6 @@ import 'package:pi_qbank/pages/pdf_reader_page.dart';
 import 'package:pi_qbank/pages/json_to_test_maker_page.dart';
 import 'package:pi_qbank/pages/join_shared_test_page.dart';
 import '../widgets/app_drawer.dart';
-import 'package:pi_qbank/pages/cloud_tests_page.dart';
 import 'package:pi_qbank/pages/reading_progress_page.dart';
 import 'package:pi_qbank/pages/study_routine_page.dart';
 import 'package:pi_qbank/pages/calculator_page.dart';
@@ -65,14 +64,14 @@ class _ToolsPageState extends State<ToolsPage> {
       ),
       ToolItem(
         icon: Icons.text_fields_outlined,
-        title: 'Question Generator & Test',
-        description: 'Generate, read, or take tests',
+        title: 'Questions & Tests',
+        description: 'AI generator and online exam builder in one place',
         accentColor: Colors.purple,
         onTap: () {
           Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (context) => const QuestionGeneratorPage(),
+              builder: (context) => const QuestionsHubPage(),
             ),
           );
         },
@@ -171,20 +170,6 @@ class _ToolsPageState extends State<ToolsPage> {
             context,
             MaterialPageRoute(
               builder: (context) => const PdfReaderPage(),
-            ),
-          );
-        },
-      ),
-      ToolItem(
-        icon: Icons.cloud_download_outlined,
-        title: 'Cloud Tests',
-        description: 'Access exams uploaded to your Google Sheet',
-        accentColor: Colors.teal,
-        onTap: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (context) => const CloudTestsPage(),
             ),
           );
         },

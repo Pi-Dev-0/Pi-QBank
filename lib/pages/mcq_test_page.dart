@@ -183,14 +183,106 @@ class _MCQTestPageState extends State<MCQTestPage>
     return '${minutes.toString().padLeft(2, '0')}:${remainingSeconds.toString().padLeft(2, '0')}';
   }
 
+  static const List<String> _banglaOptionLabels = ['ক', 'খ', 'গ', 'ঘ', 'ঙ'];
+
+  static String _englishOptionLabel(int index) =>
+      String.fromCharCode(65 + index.clamp(0, 25));
+
+  static String _banglaOptionLabel(int index) =>
+      index >= 0 && index < _banglaOptionLabels.length
+          ? _banglaOptionLabels[index]
+          : '${index + 1}';
+
+  /// Accept both Bangla and Arabic digits in a stored answer.
+  static int? _digitFrom(String text) {
+    const bengali = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+    var normalised = text.trim();
+    for (var i = 0; i < bengali.length; i++) {
+      normalised = normalised.replaceAll(bengali[i], i.toString());
+    }
+    return int.tryParse(normalised);
+  }
+
+  /// The cloud paper keys options "1".."4" and stores the answer as a key.
+  /// AI-generated and saved papers used "A".."D", which made every tile read
+  /// "A" because the runner derives badges from the numeric slot. Normalising
+  /// at the boundary keeps every source identical from here on.
+  static Map<String, dynamic> _normaliseMcqQuestion(Map<String, dynamic> raw) {
+    final rawOptions = raw['options'];
+    if (rawOptions is! Map || rawOptions.isEmpty) return raw;
+
+    final entries = rawOptions.entries.toList();
+    final options = <String, dynamic>{};
+    final keyMap = <String, String>{};
+    final optionTexts = <String>[];
+
+    for (var i = 0; i < entries.length; i++) {
+      final key = '${i + 1}';
+      options[key] = entries[i].value;
+      keyMap[entries[i].key.toString()] = key;
+      optionTexts.add((entries[i].value ?? '').toString().trim());
+    }
+
+    final rawCorrect = (raw['correct_answer'] ?? '').toString().trim();
+    var correctKey = keyMap[rawCorrect] ?? '';
+
+    if (correctKey.isEmpty) {
+      final upper = rawCorrect.toUpperCase();
+      for (var i = 0; i < entries.length; i++) {
+        final english = _englishOptionLabel(i);
+        final bangla = _banglaOptionLabel(i);
+        if (upper == english ||
+            rawCorrect == bangla ||
+            upper.startsWith('$english)') ||
+            upper.startsWith('$english.') ||
+            rawCorrect.startsWith('$bangla)') ||
+            rawCorrect.startsWith('$bangla.')) {
+          correctKey = '${i + 1}';
+          break;
+        }
+      }
+    }
+
+    if (correctKey.isEmpty) {
+      for (var i = 0; i < optionTexts.length; i++) {
+        if (optionTexts[i].isNotEmpty && optionTexts[i] == rawCorrect) {
+          correctKey = '${i + 1}';
+          break;
+        }
+      }
+    }
+
+    if (correctKey.isEmpty) {
+      final digit = _digitFrom(rawCorrect);
+      if (digit != null && digit >= 1 && digit <= optionTexts.length) {
+        correctKey = '$digit';
+      }
+    }
+
+    final normalised = Map<String, dynamic>.from(raw);
+    normalised['options'] = options;
+    normalised['correct_answer'] = correctKey;
+    return normalised;
+  }
+
   void _parseMcqQuestions() {
     try {
       String cleanedResponse = widget.aiResponse
           .replaceAll('```json\n', '')
           .replaceAll('```', '')
           .trim();
-      final Map<String, dynamic> decodedResponse = json.decode(cleanedResponse);
-      _mcqQuestions = decodedResponse['questions'] ?? [];
+      final decoded = json.decode(cleanedResponse);
+      if (decoded is! Map) return;
+      final rawQuestions = decoded['questions'];
+      _mcqQuestions = rawQuestions is List
+          ? rawQuestions
+              .whereType<Map>()
+              .map(
+                (question) =>
+                    _normaliseMcqQuestion(Map<String, dynamic>.from(question)),
+              )
+              .toList()
+          : <dynamic>[];
       _paperKeys
         ..clear()
         ..addAll(List.generate(_mcqQuestions.length, (_) => GlobalKey()));
