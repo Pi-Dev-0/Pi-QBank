@@ -583,6 +583,62 @@ class _AIPageState extends State<AIPage>
         cached.isNotEmpty ? cached : (_defaultBaseUrls[provider] ?? _baseUrl);
   }
 
+  /// Ask before saving a fallback text model as the user's default.
+  Future<bool> _offerTextAsDefault(
+    BuildContext context,
+    String model,
+    String provider,
+  ) async {
+    if (!context.mounted) return false;
+
+    final use = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text(
+          'Alternative AI কাজ করেছে',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+        content: Text(
+          '$provider · $model সফলভাবে উত্তর দিয়েছে। এটিকে ভবিষ্যতের জন্য ডিফল্ট হিসেবে সেট করবেন?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('না'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF5B4FE9),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('হ্যাঁ, সেট করুন'),
+          ),
+        ],
+      ),
+    );
+
+    if (use != true) return false;
+
+    final prefs = await SharedPreferences.getInstance();
+    final baseUrl = _baseUrlFor(provider);
+    await prefs.setString('global_ai_provider', provider);
+    await prefs.setString('global_text_model', model);
+    await prefs.setString('global_selected_model', model);
+    await prefs.setString('selected_model', model);
+    await prefs.setString('global_ai_base_url', baseUrl);
+
+    if (mounted) {
+      setState(() {
+        _provider = provider;
+        _textModel = model;
+        _baseUrl = baseUrl;
+      });
+    }
+    return true;
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this); // Remove observer
@@ -789,13 +845,17 @@ class _AIPageState extends State<AIPage>
       http.Response? finalResponse;
       String? usedModel;
       String? usedProvider;
+      var usedFallback = false;
       var sawMissingKey = false;
       var sawAuthFailure = false;
       var sawRateLimit = false;
       var sawTimeout = false;
       String? lastProviderError;
 
-      for (final candidate in candidates) {
+      for (var candidateIndex = 0;
+          candidateIndex < candidates.length;
+          candidateIndex++) {
+        final candidate = candidates[candidateIndex];
         final model = candidate.id;
         final provider = candidate.provider;
         try {
@@ -971,6 +1031,7 @@ class _AIPageState extends State<AIPage>
             finalResponse = response;
             usedModel = model;
             usedProvider = provider;
+            usedFallback = candidateIndex > 0;
             break; // Success! Stop trying.
           } else {
             if (response.statusCode == 401 || response.statusCode == 403) {
@@ -1014,7 +1075,6 @@ class _AIPageState extends State<AIPage>
                 onStop: _stop,
                 isSpeaking: false));
             _googlePreviousInteractionId = jsonResponse['id'] as String?;
-            _rememberUsedModel(usedModel, usedProvider);
           });
           await _saveCurrentChat();
         } else if (jsonResponse['candidates'] != null &&
@@ -1029,7 +1089,6 @@ class _AIPageState extends State<AIPage>
                 onSpeak: (text) => _speak(text),
                 onStop: _stop,
                 isSpeaking: false));
-            _rememberUsedModel(usedModel, usedProvider);
           });
           await _saveCurrentChat();
         } else if (jsonResponse['choices'] != null &&
@@ -1044,12 +1103,19 @@ class _AIPageState extends State<AIPage>
                 onSpeak: (text) => _speak(text),
                 onStop: _stop,
                 isSpeaking: false));
-            _rememberUsedModel(usedModel, usedProvider);
           });
           await _saveCurrentChat();
         } else {
           throw Exception('Invalid response format');
         }
+
+        if (usedFallback &&
+            usedModel != null &&
+            usedProvider != null &&
+            mounted) {
+          await _offerTextAsDefault(context, usedModel, usedProvider);
+        }
+        _rememberUsedModel(usedModel, usedProvider);
       } else {
         // If we get here, all models failed.
         if (sawAuthFailure) {

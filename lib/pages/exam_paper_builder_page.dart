@@ -5,10 +5,8 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'dart:io';
 import 'package:flutter/services.dart' show rootBundle;
-import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../config/app_config.dart';
 import 'package:pi_qbank/widgets/api_key_dialog.dart';
 import '../widgets/custom_app_bar.dart';
 import '../bijoy_helper/bijoy_helper.dart' as bh; // Using local bijoy_helper
@@ -16,6 +14,7 @@ import '../models/srojonshil_question.dart';
 import '../models/highschool_question.dart';
 import 'question_paper_preview_page.dart';
 import 'highschool_qpaper_generator_page.dart';
+import '../services/ai_image_fallback_service.dart';
 import '../services/highschool_export_service.dart';
 import '../services/highschool_file_export_service.dart';
 
@@ -70,6 +69,10 @@ class _ExamPaperBuilderPageState extends State<ExamPaperBuilderPage>
 
   /// 0 = paper details, 1 = question types + generation.
   int _currentStep = 0;
+
+  /// Set when a fallback provider rescued a request, so we can ask once
+  /// whether to make it the default.
+  AiImageCandidate? _fallbackCandidate;
 
   // Helper function for Bijoy conversion
   String unicodeToBijoy(String unicodeText) {
@@ -187,104 +190,6 @@ class _ExamPaperBuilderPageState extends State<ExamPaperBuilderPage>
     return encoded;
   }
 
-  Future<String> _resolveApiKey(String provider) async {
-    var apiKey = await getEffectiveApiKey(provider);
-    if (apiKey.isEmpty) {
-      switch (provider) {
-        case 'openrouter':
-          apiKey = AppConfig.openRouterApiKey;
-          break;
-        case 'google':
-          apiKey = AppConfig.geminiApiKey;
-          break;
-        default:
-          apiKey = '';
-      }
-    }
-    return apiKey;
-  }
-
-  String _defaultBaseUrl(String provider) {
-    switch (provider) {
-      case 'openrouter':
-        return AppConfig.openRouterBaseUrl;
-      case 'openai':
-        return 'https://api.openai.com/v1';
-      default:
-        return 'https://generativelanguage.googleapis.com/v1beta';
-    }
-  }
-
-  String _resolveBaseUrl(SharedPreferences prefs, String provider) {
-    var baseUrl = prefs.getString('global_ai_base_url')?.trim() ?? '';
-    if (baseUrl.isEmpty) return _defaultBaseUrl(provider);
-
-    final isGoogleUrl = baseUrl.contains('generativelanguage.googleapis.com');
-    final isOpenRouterUrl = baseUrl.contains('openrouter.ai');
-    final isOpenAiUrl = baseUrl.contains('api.openai.com');
-
-    if (provider != 'google' && isGoogleUrl) return _defaultBaseUrl(provider);
-    if (provider == 'google' && (isOpenRouterUrl || isOpenAiUrl)) {
-      return _defaultBaseUrl(provider);
-    }
-    if (provider == 'openai' && isOpenRouterUrl) {
-      return _defaultBaseUrl(provider);
-    }
-    if (provider == 'openrouter' && isOpenAiUrl) {
-      return _defaultBaseUrl(provider);
-    }
-
-    while (baseUrl.endsWith('/')) {
-      baseUrl = baseUrl.substring(0, baseUrl.length - 1);
-    }
-    return baseUrl;
-  }
-
-  String _resolveImageModel(SharedPreferences prefs, String provider) {
-    var selectedModel = prefs.getString('global_image_model') ??
-        prefs.getString('global_selected_model') ??
-        prefs.getString('selected_model') ??
-        'gemini-2.0-flash-001';
-
-    if (provider == 'openrouter' && !selectedModel.contains('/')) {
-      selectedModel = AppConfig.openRouterModelId;
-    }
-    if (selectedModel.startsWith('gemma') || selectedModel.contains('image')) {
-      if (provider == 'google') {
-        selectedModel = 'gemini-2.0-flash-001';
-      } else if (provider == 'openrouter') {
-        selectedModel = AppConfig.openRouterModelId;
-      }
-    }
-    return selectedModel;
-  }
-
-  Uri _buildApiUri(
-      String baseUrl, String provider, String model, String apiKey) {
-    if (provider == 'google') {
-      return Uri.parse('$baseUrl/models/$model:generateContent?key=$apiKey');
-    }
-    return Uri.parse(baseUrl.endsWith('/chat/completions')
-        ? baseUrl
-        : '$baseUrl/chat/completions');
-  }
-
-  Map<String, String> _buildHeaders({
-    required bool isGoogle,
-    required String provider,
-    required String apiKey,
-  }) {
-    final headers = <String, String>{'Content-Type': 'application/json'};
-    if (!isGoogle) {
-      headers['Authorization'] = 'Bearer $apiKey';
-      if (provider == 'openrouter') {
-        headers['HTTP-Referer'] = 'https://github.com/rashidsahriar/Pi-QBank';
-        headers['X-Title'] = 'Pi-QBank';
-      }
-    }
-    return headers;
-  }
-
   String _buildQuestionPrompt(String questionType, int count) {
     switch (questionType) {
       case 'creative':
@@ -343,109 +248,6 @@ class _ExamPaperBuilderPageState extends State<ExamPaperBuilderPage>
       default:
         return '';
     }
-  }
-
-  String _extractReplyText(Map<String, dynamic> jsonResponse) {
-    final candidates = jsonResponse['candidates'];
-    if (candidates is List && candidates.isNotEmpty) {
-      final first = candidates.first;
-      if (first is Map) {
-        final content = first['content'];
-        if (content is Map) {
-          final parts = content['parts'];
-          if (parts is List && parts.isNotEmpty) {
-            final part = parts.first;
-            if (part is Map && part['text'] != null) {
-              return part['text'].toString();
-            }
-          }
-        }
-      }
-    }
-
-    final choices = jsonResponse['choices'];
-    if (choices is List && choices.isNotEmpty) {
-      final first = choices.first;
-      if (first is Map) {
-        final message = first['message'];
-        if (message is Map && message['content'] != null) {
-          return message['content'].toString();
-        }
-      }
-    }
-    return '';
-  }
-
-  Future<String> _requestQuestionsFromImages({
-    required List<Map<String, String>> images,
-    required String prompt,
-    required Uri url,
-    required Map<String, String> headers,
-    required bool isGoogle,
-    required String selectedModel,
-  }) async {
-    dynamic requestBody;
-    if (isGoogle) {
-      requestBody = {
-        "contents": [
-          {
-            "role": "user",
-            "parts": [
-              for (final image in images)
-                {
-                  "inline_data": {
-                    "mime_type": image['mime'],
-                    "data": image['data'],
-                  }
-                },
-              {"text": prompt},
-            ]
-          }
-        ]
-      };
-    } else {
-      requestBody = {
-        "model": selectedModel,
-        "messages": [
-          {
-            "role": "user",
-            "content": [
-              {"type": "text", "text": prompt},
-              for (final image in images)
-                {
-                  "type": "image_url",
-                  "image_url": {
-                    "url": "data:${image['mime']};base64,${image['data']}"
-                  }
-                },
-            ]
-          }
-        ]
-      };
-    }
-
-    final response = await http.post(
-      url,
-      headers: headers,
-      body: json.encode(requestBody),
-    );
-
-    if (response.statusCode != 200) {
-      final body = utf8.decode(response.bodyBytes, allowMalformed: true);
-      final snippet = body.length > 300 ? body.substring(0, 300) : body;
-      throw Exception('AI API ত্রুটি (${response.statusCode}): $snippet');
-    }
-
-    final decoded = json.decode(utf8.decode(response.bodyBytes));
-    if (decoded is! Map) {
-      throw Exception('AI API থেকে অপ্রত্যাশিত উত্তর পাওয়া গেছে।');
-    }
-    final reply = _extractReplyText(Map<String, dynamic>.from(decoded));
-    if (reply.trim().isEmpty) {
-      throw Exception('AI API থেকে খালি উত্তর পাওয়া গেছে।');
-    }
-    debugPrint('Raw API Reply (Diagnostic): $reply');
-    return reply;
   }
 
   List<String> _splitQuestionBlocks(String reply) {
@@ -575,51 +377,54 @@ class _ExamPaperBuilderPageState extends State<ExamPaperBuilderPage>
   Future<Map<String, dynamic>> _generateQuestionsAndAnswersFromImages(
       List<File> images, String questionType, int count) async {
     final prefs = await SharedPreferences.getInstance();
-    final provider = prefs.getString('global_ai_provider') ?? 'google';
-
-    final apiKey = await _resolveApiKey(provider);
-    if (apiKey.isEmpty) {
+    final candidates = await AiImageFallbackService.candidates(prefs);
+    if (candidates.isEmpty) {
       throw Exception('API Key সেট করা নেই। অনুগ্রহ করে API Key সেটআপ করুন।');
     }
 
-    final selectedModel = _resolveImageModel(prefs, provider);
-    final baseUrl = _resolveBaseUrl(prefs, provider);
-    final isGoogle = provider == 'google';
-    final url = _buildApiUri(baseUrl, provider, selectedModel, apiKey);
-    final headers = _buildHeaders(
-      isGoogle: isGoogle,
-      provider: provider,
-      apiKey: apiKey,
-    );
-
     final encodedImages = await _encodeImages(images);
     final prompt = _buildQuestionPrompt(questionType, count);
-    final reply = await _requestQuestionsFromImages(
-      images: encodedImages,
-      prompt: prompt,
-      url: url,
-      headers: headers,
-      isGoogle: isGoogle,
-      selectedModel: selectedModel,
-    );
+    final aiImages = [
+      for (final image in encodedImages)
+        AiImagePart(mime: image['mime']!, data: image['data']!),
+    ];
 
-    final questions = <String>[];
-    final answers = <String>[];
-    switch (questionType) {
-      case 'creative':
-        _parseCreativeQuestions(reply);
-        break;
-      case 'short':
-        _parseShortQuestionsAndAnswers(reply, questions, answers);
-        break;
-      case 'mcq':
-        _parseMcqQuestionsAndAnswers(reply, questions, answers);
-        break;
-      default:
-        throw Exception('অসমর্থিত প্রশ্নের ধরন: $questionType');
+    Object? lastError;
+    for (var i = 0; i < candidates.length; i++) {
+      final candidate = candidates[i];
+      try {
+        debugPrint('AI attempt: ${candidate.label}');
+        final reply = await AiImageFallbackService.ask(
+          candidate: candidate,
+          prompt: prompt,
+          images: aiImages,
+        );
+
+        if (i > 0) _fallbackCandidate = candidate;
+
+        final questions = <String>[];
+        final answers = <String>[];
+        switch (questionType) {
+          case 'creative':
+            _parseCreativeQuestions(reply);
+            break;
+          case 'short':
+            _parseShortQuestionsAndAnswers(reply, questions, answers);
+            break;
+          case 'mcq':
+            _parseMcqQuestionsAndAnswers(reply, questions, answers);
+            break;
+          default:
+            throw Exception('অসমর্থিত প্রশ্নের ধরন: $questionType');
+        }
+        return {'questions': questions, 'answers': answers};
+      } catch (error) {
+        lastError = error;
+        debugPrint('AI attempt failed: ${candidate.label}: $error');
+      }
     }
 
-    return {'questions': questions, 'answers': answers};
+    throw lastError ?? Exception('কোনো AI প্রদানকারী প্রশ্ন তৈরি করতে পারেনি।');
   }
 
   bool _validatePaperDetails() {
@@ -641,6 +446,7 @@ class _ExamPaperBuilderPageState extends State<ExamPaperBuilderPage>
       _shortSangkhiptoAnswers = []; // Clear previous short answers
       _mcqQuestions = []; // Clear previous MCQ questions
       _mcqAnswers = []; // Clear previous MCQ answers
+      _fallbackCandidate = null;
     });
 
     final errors = <String>[];
@@ -688,6 +494,11 @@ class _ExamPaperBuilderPageState extends State<ExamPaperBuilderPage>
       }
 
       if (!mounted) return;
+      final fallback = _fallbackCandidate;
+      if (fallback != null) {
+        _fallbackCandidate = null;
+        await AiImageFallbackService.offerAsDefault(context, fallback);
+      }
       if (_hasGeneratedQuestions()) {
         if (errors.isEmpty) {
           _showSuccessSnackBar('প্রশ্ন সফলভাবে তৈরি হয়েছে!');

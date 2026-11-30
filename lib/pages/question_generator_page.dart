@@ -2,12 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'dart:io';
-import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../config/app_config.dart';
 import 'package:pi_qbank/widgets/api_key_dialog.dart';
 import 'package:pi_qbank/widgets/custom_app_bar.dart';
+import 'package:pi_qbank/services/ai_image_fallback_service.dart';
 import 'package:pi_qbank/services/question_generator_google_sheet_service.dart';
 import 'package:pi_qbank/pages/fill_in_the_blanks_test_page.dart';
 import 'package:pi_qbank/pages/mcq_test_page.dart';
@@ -275,39 +274,6 @@ Respond in the following JSON format:
     }
   }
 
-  String _defaultBaseUrl(String provider) {
-    switch (provider) {
-      case 'openrouter':
-        return AppConfig.openRouterBaseUrl;
-      case 'openai':
-        return 'https://api.openai.com/v1';
-      default:
-        return 'https://generativelanguage.googleapis.com/v1beta';
-    }
-  }
-
-  String _resolveBaseUrl(SharedPreferences prefs, String provider) {
-    var baseUrl = prefs.getString('global_ai_base_url')?.trim() ?? '';
-    if (baseUrl.isEmpty) return _defaultBaseUrl(provider);
-
-    final isGoogleUrl = baseUrl.contains('generativelanguage.googleapis.com');
-    final isOpenRouterUrl = baseUrl.contains('openrouter.ai');
-    final isOpenAiUrl = baseUrl.contains('api.openai.com');
-
-    if (provider != 'google' && isGoogleUrl) return _defaultBaseUrl(provider);
-    if (provider == 'google' && (isOpenRouterUrl || isOpenAiUrl)) {
-      return _defaultBaseUrl(provider);
-    }
-    if (provider == 'openai' && isOpenRouterUrl) {
-      return _defaultBaseUrl(provider);
-    }
-    if (provider == 'openrouter' && isOpenAiUrl) {
-      return _defaultBaseUrl(provider);
-    }
-
-    return baseUrl;
-  }
-
   Future<void> _sendImageToGemini() async {
     if (_selectedImages.isEmpty || _selectedQuestionType == null) return;
 
@@ -322,24 +288,41 @@ Respond in the following JSON format:
 
     try {
       final prefs = await SharedPreferences.getInstance();
-      final provider = prefs.getString('global_ai_provider') ?? 'google';
+      final prompt = _getAIInstructions(_selectedQuestionType!);
 
-      var apiKey = await getEffectiveApiKey(provider);
-
-      if (apiKey.isEmpty) {
-        switch (provider) {
-          case 'openrouter':
-            apiKey = AppConfig.openRouterApiKey;
-            break;
-          case 'google':
-            apiKey = AppConfig.geminiApiKey;
-            break;
-          default:
-            apiKey = '';
+      const int maxImageSize = 15 * 1024 * 1024;
+      final images = <AiImagePart>[];
+      for (var i = 0; i < _selectedImages.length; i++) {
+        final bytes = await _selectedImages[i].readAsBytes();
+        if (bytes.length > maxImageSize) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Image ${i + 1} is too large. Please choose smaller images (max 15MB each).',
+              ),
+              backgroundColor: Colors.orange.shade600,
+              behavior: SnackBarBehavior.floating,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          );
+          setState(() {
+            _isProcessingImage = false;
+          });
+          return;
         }
+        images.add(
+          AiImagePart(
+            mime: _selectedImageMimeTypes[i],
+            data: base64Encode(bytes),
+          ),
+        );
       }
 
-      if (apiKey.isEmpty) {
+      final candidates = await AiImageFallbackService.candidates(prefs);
+      if (candidates.isEmpty) {
         if (!mounted) return;
         showApiKeyDialog(context);
         setState(() {
@@ -349,176 +332,44 @@ Respond in the following JSON format:
         return;
       }
 
-      String selectedModel = prefs.getString('global_image_model') ??
-          prefs.getString('global_selected_model') ??
-          prefs.getString('selected_model') ??
-          'gemini-2.0-flash-001';
+      Object? lastError;
+      for (var i = 0; i < candidates.length; i++) {
+        final candidate = candidates[i];
+        try {
+          debugPrint('AI attempt: ${candidate.label}');
+          final reply = await AiImageFallbackService.ask(
+            candidate: candidate,
+            prompt: prompt,
+            images: images,
+          );
 
-      // Ensure model supports images
-      if (selectedModel.startsWith('gemma') ||
-          selectedModel.contains('image')) {
-        if (provider == 'google') {
-          selectedModel = 'gemini-2.0-flash-001';
-        } else if (provider == 'openrouter') {
-          selectedModel = AppConfig.openRouterModelId;
-        }
-      }
-
-      // Secondary fallback for OpenRouter model if it was gemini-2.0-flash-001 but no provider prefix
-      if (provider == 'openrouter' && !selectedModel.contains('/')) {
-        selectedModel = AppConfig.openRouterModelId;
-      }
-      final baseUrl = _resolveBaseUrl(prefs, provider);
-
-      String cleanUrl = baseUrl.trim();
-      if (cleanUrl.isEmpty) {
-        cleanUrl = _defaultBaseUrl(provider);
-      }
-      while (cleanUrl.endsWith('/')) {
-        cleanUrl = cleanUrl.substring(0, cleanUrl.length - 1);
-      }
-
-      final bool isGoogle = provider == 'google';
-      final url = isGoogle
-          ? Uri.parse(
-              '$cleanUrl/models/$selectedModel:generateContent?key=$apiKey')
-          : (cleanUrl.endsWith('/chat/completions')
-              ? Uri.parse(cleanUrl)
-              : Uri.parse('$cleanUrl/chat/completions'));
-
-      Map<String, String> headers = {'Content-Type': 'application/json'};
-      if (!isGoogle) {
-        headers['Authorization'] = 'Bearer $apiKey';
-        if (provider == 'openrouter') {
-          headers['HTTP-Referer'] = 'https://github.com/rashidsahriar/Pi-QBank';
-          headers['X-Title'] = 'Pi-QBank';
-        }
-      }
-
-      dynamic body;
-      String prompt = _getAIInstructions(_selectedQuestionType!);
-
-      if (isGoogle) {
-        List<Map<String, dynamic>> parts = [];
-        for (int i = 0; i < _selectedImages.length; i++) {
-          final image = _selectedImages[i];
-          final mimeType = _selectedImageMimeTypes[i];
-          final bytes = await image.readAsBytes();
-
-          const int maxImageSize = 15 * 1024 * 1024;
-          if (bytes.length > maxImageSize) {
-            if (!mounted) return;
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                    'Image ${i + 1} is too large. Please choose smaller images (max 15MB each).'),
-                backgroundColor: Colors.orange.shade600,
-                behavior: SnackBarBehavior.floating,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-              ),
-            );
-            setState(() {
-              _isProcessingImage = false;
-            });
-            return;
+          setState(() {
+            _aiResponse = reply;
+          });
+          if (_selectedQuestionType == 'MCQ') {
+            _parseGeneratedMcqs(reply);
+          } else {
+            _parseGeneratedQuestions();
           }
-          final base64Image = base64Encode(bytes);
-          parts.add({
-            "inline_data": {"mime_type": mimeType, "data": base64Image}
-          });
+
+          if (i > 0 && mounted) {
+            await AiImageFallbackService.offerAsDefault(context, candidate);
+          }
+
+          _scrollController.animateTo(
+            0.0,
+            duration: const Duration(milliseconds: 500),
+            curve: Curves.easeInOut,
+          );
+          return;
+        } catch (error) {
+          lastError = error;
+          debugPrint('AI attempt failed: ${candidate.label}: $error');
         }
-        parts.add({"text": prompt});
-
-        List<Map<String, dynamic>> contents = [];
-        contents.add({
-          "role": "user",
-          "parts": [
-            {
-              "text":
-                  "Analyze the provided images and generate questions based on them."
-            }
-          ]
-        });
-        contents.add({
-          "role": "model",
-          "parts": [
-            {
-              "text":
-                  "Understood. I will analyze the images and prepare questions."
-            }
-          ]
-        });
-        contents.add({"role": "user", "parts": parts});
-        body = {"contents": contents};
-      } else {
-        // OpenAI / OpenRouter format
-        List<Map<String, dynamic>> messages = [];
-        messages.add({
-          "role": "system",
-          "content": "Analyze image and provide test questions as requested."
-        });
-
-        List<Map<String, dynamic>> userContent = [];
-        userContent.add({"type": "text", "text": prompt});
-
-        for (int i = 0; i < _selectedImages.length; i++) {
-          final image = _selectedImages[i];
-          final mimeType = _selectedImageMimeTypes[i];
-          final bytes = await image.readAsBytes();
-          final base64Image = base64Encode(bytes);
-          userContent.add({
-            "type": "image_url",
-            "image_url": {"url": "data:$mimeType;base64,$base64Image"}
-          });
-        }
-
-        messages.add({"role": "user", "content": userContent});
-        body = {"model": selectedModel, "messages": messages};
       }
 
-      debugPrint('AI provider: $provider, model: $selectedModel');
-
-      final response = await http.post(
-        url,
-        headers: headers,
-        body: json.encode(body),
-      );
-
-      debugPrint('AI Response Status: ${response.statusCode}');
-
-      if (response.statusCode == 200) {
-        final String decodedBody = utf8.decode(response.bodyBytes);
-        final jsonResponse = json.decode(decodedBody);
-        String reply = '';
-        if (jsonResponse['candidates'] != null &&
-            jsonResponse['candidates'].isNotEmpty) {
-          reply = jsonResponse['candidates'][0]['content']['parts'][0]['text'];
-        } else if (jsonResponse['choices'] != null &&
-            jsonResponse['choices'].isNotEmpty) {
-          reply = jsonResponse['choices'][0]['message']['content'];
-        } else {
-          throw Exception('Invalid response format or empty candidates');
-        }
-
-        setState(() {
-          _aiResponse = reply;
-        });
-        if (_selectedQuestionType == 'MCQ') {
-          _parseGeneratedMcqs(reply);
-        } else {
-          _parseGeneratedQuestions();
-        }
-        // Scroll to top after questions are generated
-        _scrollController.animateTo(
-          0.0,
-          duration: const Duration(milliseconds: 500),
-          curve: Curves.easeInOut,
-        );
-      } else {
-        throw Exception(
-            'Failed to get AI understanding. Status: ${response.statusCode}, Body: ${response.body}');
-      }
+      throw lastError ??
+          Exception('No available AI provider could generate questions.');
     } catch (e, stackTrace) {
       debugPrint('API Error Detail: $e');
       debugPrint('Stack Trace: $stackTrace');
