@@ -7,6 +7,7 @@ import 'package:pi_qbank/models/highschool_question.dart';
 import 'package:pi_qbank/pages/mcq_test_page.dart';
 import 'package:pi_qbank/services/highschool_export_service.dart';
 import 'package:pi_qbank/services/highschool_qbank_service.dart';
+import 'package:pi_qbank/services/saved_test_helper.dart';
 import 'package:pi_qbank/services/shared_test_share_service.dart';
 import 'package:pi_qbank/services/test_share_service.dart';
 import 'package:pi_qbank/utils/math_rich_text.dart';
@@ -860,6 +861,36 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
   /// The point of building a paper is to check it: that the right chapters came
   /// back, that the questions read properly, that the key matches an option.
   /// Once the exam starts none of that can be fixed.
+  Future<void> _savePaper() async {
+    final picked = _selected;
+    if (picked.isEmpty) return;
+
+    final payloads = CloudTestsPage.mcqPaperPayloads(
+      picked,
+      shuffleOptions: _shuffleOptions,
+    );
+    await SavedTestHelper.save(
+      testType: TestType.mcq.savedTestType,
+      numberOfQuestions: picked.length,
+      testTimeInMinutes: _plannedMinutes,
+      aiResponse: jsonEncode({
+        'topic': _examTopic,
+        'questions': payloads,
+      }),
+      language: 'বাংলা',
+    );
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('টেস্ট পরে ব্যবহারের জন্য সংরক্ষিত হয়েছে!'),
+        backgroundColor: _C.success,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    );
+  }
+
   Future<void> _shareTest() async {
     final picked = _selected;
     if (picked.isEmpty) return;
@@ -2476,6 +2507,17 @@ class _CloudTestsPageState extends State<CloudTestsPage> {
                     ),
                   ),
                   if (ready) ...[
+                    IconButton(
+                      onPressed: _savePaper,
+                      tooltip: 'Save Test for Later',
+                      icon: const Icon(Icons.save_outlined, size: 20),
+                      style: IconButton.styleFrom(
+                        backgroundColor: const Color(0xFFFFFBEB),
+                        foregroundColor: _C.warning,
+                        minimumSize: const Size(44, 44),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
                     IconButton(
                       onPressed: _isSharing ? null : () => _shareTest(),
                       tooltip: 'Share Test',

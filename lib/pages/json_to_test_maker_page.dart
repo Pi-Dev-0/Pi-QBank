@@ -8,6 +8,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:pi_qbank/config/app_config.dart';
 import 'package:pi_qbank/pages/mcq_test_page.dart';
 import 'package:pi_qbank/pages/short_question_page.dart';
+import 'package:pi_qbank/services/saved_test_helper.dart';
 import 'package:pi_qbank/services/test_share_service.dart';
 import 'package:pi_qbank/utils/ai_test_prompt.dart';
 import 'package:pi_qbank/utils/test_json.dart';
@@ -45,6 +46,7 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
   String _selectedTestType = TestType.mcq.label;
   String _selectedLanguage = 'বাংলা';
   bool _isSharing = false;
+  bool _isSaving = false;
   bool _isPickingImages = false;
 
   late AnimationController _animationController;
@@ -425,6 +427,30 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
 
     FocusScope.of(context).unfocus();
     _navigateToTestPage(test);
+  }
+
+  Future<void> _saveTest() async {
+    final test = _prepareTest();
+    if (test == null) return;
+
+    setState(() => _isSaving = true);
+    try {
+      await SavedTestHelper.save(
+        testType: test.type.savedTestType,
+        numberOfQuestions: test.length,
+        testTimeInMinutes: _durationMinutes,
+        aiResponse: test.normalizedJson,
+        language: _selectedLanguage,
+        imagePaths: _selectedImages.map((image) => image.path).toList(),
+      );
+      if (!mounted) return;
+      _showInfo('টেস্ট পরে ব্যবহারের জন্য সংরক্ষিত হয়েছে!');
+    } catch (error) {
+      if (!mounted) return;
+      _showError('টেস্ট সংরক্ষণ করা যায়নি: $error');
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
   }
 
   Future<void> _shareTest() async {
@@ -1410,11 +1436,24 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
           busy: _isSharing,
         );
 
+        final save = _gradientAction(
+          colors: const [Color(0xFFD97706), Color(0xFFB45309)],
+          shadowColor: Colors.amber,
+          icon: Icons.save_outlined,
+          label: 'Save Test',
+          onPressed: _isSaving || _testType == TestType.creative
+              ? null
+              : () => _saveTest(),
+          busy: _isSaving,
+        );
+
         final buttons = constraints.maxWidth < 430
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   start,
+                  const SizedBox(height: 12),
+                  save,
                   const SizedBox(height: 12),
                   share,
                 ],
@@ -1422,7 +1461,9 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
             : Row(
                 children: [
                   Expanded(child: start),
-                  const SizedBox(width: 16),
+                  const SizedBox(width: 12),
+                  Expanded(child: save),
+                  const SizedBox(width: 12),
                   Expanded(child: share),
                 ],
               );

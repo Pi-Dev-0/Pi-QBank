@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
 import 'package:pi_qbank/pages/cloud_tests_page.dart';
+import 'package:pi_qbank/pages/short_question_analytics_page.dart';
 import 'package:pi_qbank/pages/join_shared_test_page.dart';
 import 'package:pi_qbank/pages/json_to_test_maker_page.dart';
 import 'package:pi_qbank/pages/question_generator_page.dart';
+import 'package:pi_qbank/pages/saved_tests_page.dart';
+import 'package:pi_qbank/services/test_result_service.dart';
 import 'package:pi_qbank/widgets/custom_app_bar.dart';
 
 /// One home for both ways of making a test.
@@ -52,6 +55,38 @@ class _QuestionsHubPageState extends State<QuestionsHubPage>
         title: 'প্রশ্ন ও অনলাইন টেস্ট',
         showNotification: true,
         actions: [
+          IconButton(
+            onPressed: () async {
+              final results = await TestResultService.loadTestResults();
+              if (!context.mounted) return;
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => ShortQuestionAnalyticsPage(
+                    testResults: results,
+                  ),
+                ),
+              );
+            },
+            tooltip: 'টেস্ট বিশ্লেষণ',
+            icon: const Icon(
+              Icons.bar_chart_rounded,
+              color: _primary,
+            ),
+          ),
+          IconButton(
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const SavedTestsPage(),
+                ),
+              );
+            },
+            tooltip: 'সংরক্ষিত টেস্ট',
+            icon: const Icon(
+              Icons.save_outlined,
+              color: _primary,
+            ),
+          ),
           IconButton(
             onPressed: () {
               Navigator.of(context).push(

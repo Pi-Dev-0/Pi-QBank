@@ -17,10 +17,8 @@ import 'package:pi_qbank/pages/short_question_page.dart';
 import 'package:pi_qbank/pages/short_question_analytics_page.dart';
 import 'package:pi_qbank/pages/saved_tests_page.dart';
 import 'package:pi_qbank/services/test_result_service.dart';
-import 'package:pi_qbank/services/saved_test_service.dart';
-import 'package:pi_qbank/models/saved_test.dart';
+import 'package:pi_qbank/services/saved_test_helper.dart';
 import 'package:pi_qbank/widgets/view_and_edit_questions_dialog.dart';
-import 'package:uuid/uuid.dart';
 
 class QuestionGeneratorPage extends StatefulWidget {
   const QuestionGeneratorPage({super.key, this.embedded = false});
@@ -50,7 +48,6 @@ class _QuestionGeneratorPageState extends State<QuestionGeneratorPage>
   final TextEditingController _testTimeController =
       TextEditingController(text: '10');
   bool _showAdvancedSettings = false;
-  final Uuid _uuid = const Uuid();
   final List<Map<String, String>> _generatedQuestions = [];
   String _generatedTopic = ''; // New state for the generated topic
   String? _selectedClass; // New state for selected class
@@ -587,6 +584,9 @@ Respond in the following JSON format:
   }
 
   Widget _buildUtilityActions() {
+    // Inside the hub these live in the app bar, available on every tab.
+    if (widget.embedded) return const SizedBox.shrink();
+
     return Row(
       children: [
         Expanded(
@@ -608,20 +608,22 @@ Respond in the following JSON format:
             },
           ),
         ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _quickAction(
-            icon: Icons.save_alt_outlined,
-            label: 'Saved Tests',
-            color: Colors.teal.shade700,
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const SavedTestsPage()),
-              );
-            },
+        if (!widget.embedded) ...[
+          const SizedBox(width: 10),
+          Expanded(
+            child: _quickAction(
+              icon: Icons.save_alt_outlined,
+              label: 'Saved Tests',
+              color: Colors.teal.shade700,
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const SavedTestsPage()),
+                );
+              },
+            ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -1313,17 +1315,20 @@ Respond in the following JSON format:
       return;
     }
 
-    final savedTest = SavedTest(
-      id: _uuid.v4(),
-      testType: _selectedQuestionType!,
+    final savedType = _selectedQuestionType == 'MCQ'
+        ? TestType.mcq.savedTestType
+        : _selectedQuestionType == 'Fill In the Blanks'
+            ? 'Fill In the Blanks'
+            : TestType.short.savedTestType;
+
+    await SavedTestHelper.save(
+      testType: savedType,
       numberOfQuestions: _numberOfQuestions!,
       testTimeInMinutes: _testTimeInMinutes!,
       imagePaths: _selectedImages.map((image) => image.path).toList(),
       aiResponse: _aiResponse,
       language: _selectedLanguage,
-      savedDate: DateTime.now(),
     );
-    await SavedTestService.saveTest(savedTest);
 
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
