@@ -4746,14 +4746,93 @@ class _PageScrollBar extends StatefulWidget {
 }
 
 class _PageScrollBarState extends State<_PageScrollBar> {
-  static const double _barWidth = 36;
-  static const double _thumbHeight = 56;
+  static const double _barWidth = 38;
+  static const double _thumbHeight = 62;
   static const double _edgeInset = 6;
   static const double _verticalInset = 12;
+  static const Duration _idleHideDelay = Duration(milliseconds: 1600);
 
   bool _dragging = false;
+  bool _hovering = false;
+  bool _visible = true;
   double? _dragThumbTop;
   int _lastHapticPage = 0;
+  Rect? _lastVisibleRect;
+  Timer? _hideTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_handleControllerChanged);
+    _scheduleHide(const Duration(milliseconds: 2200));
+  }
+
+  @override
+  void didUpdateWidget(covariant _PageScrollBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_handleControllerChanged);
+      widget.controller.addListener(_handleControllerChanged);
+      _lastVisibleRect = null;
+      _revealAndScheduleHide();
+    }
+  }
+
+  @override
+  void dispose() {
+    _hideTimer?.cancel();
+    widget.controller.removeListener(_handleControllerChanged);
+    super.dispose();
+  }
+
+  void _handleControllerChanged() {
+    if (!mounted || !widget.controller.isReady) return;
+    final rect = widget.controller.visibleRect;
+    final prev = _lastVisibleRect;
+    final moved = prev == null ||
+        (rect.top - prev.top).abs() > 0.5 ||
+        (rect.left - prev.left).abs() > 0.5 ||
+        (rect.width - prev.width).abs() > 0.5;
+    if (!moved) return;
+    _lastVisibleRect = rect;
+    _revealAndScheduleHide();
+  }
+
+  void _revealAndScheduleHide([Duration delay = _idleHideDelay]) {
+    if (!_visible && mounted) {
+      setState(() => _visible = true);
+    }
+    _scheduleHide(delay);
+  }
+
+  void _scheduleHide([Duration delay = _idleHideDelay]) {
+    _hideTimer?.cancel();
+    if (_dragging || _hovering) return;
+    _hideTimer = Timer(delay, () {
+      if (!mounted || _dragging || _hovering) return;
+      if (_visible) {
+        setState(() => _visible = false);
+      }
+    });
+  }
+
+  List<Color> get _handleColors => switch (widget.colorMode) {
+        _PdfColorMode.normal => const [
+            Color(0xFF06B6D4),
+            Color(0xFF6366F1),
+            Color(0xFFEC4899),
+          ],
+        _PdfColorMode.sepia => const [
+            Color(0xFFF59E0B),
+            Color(0xFFEA580C),
+            Color(0xFFBE185D),
+          ],
+        _PdfColorMode.night => const [
+            Color(0xFF22D3EE),
+            Color(0xFF3B82F6),
+            Color(0xFFA855F7),
+          ],
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -4777,139 +4856,242 @@ class _PageScrollBarState extends State<_PageScrollBar> {
 
         final bottomInset = MediaQuery.viewPaddingOf(context).bottom +
             (widget.bottomDockVisible ? 64 : 0);
+        final isShown = _visible || _dragging || _hovering;
 
         return Positioned(
           top: _verticalInset,
           bottom: _verticalInset + bottomInset,
           right: _edgeInset,
           width: _barWidth,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final trackHeight = constraints.maxHeight;
-              final travel = math.max(0.0, trackHeight - _thumbHeight);
-              final currentOffset = isHorizontal ? viewRect.left : viewRect.top;
-              final naturalTop =
-                  (currentOffset / maxExtent).clamp(0.0, 1.0) * travel;
-              final thumbTop = (_dragThumbTop ?? naturalTop).clamp(0.0, travel);
-              final page = (controller.pageNumber ?? 1).clamp(1, total);
+          child: MouseRegion(
+            onEnter: (_) {
+              _hideTimer?.cancel();
+              if (!_hovering || !_visible) {
+                setState(() {
+                  _hovering = true;
+                  _visible = true;
+                });
+              }
+            },
+            onExit: (_) {
+              if (_hovering) {
+                setState(() => _hovering = false);
+              }
+              _scheduleHide();
+            },
+            child: IgnorePointer(
+              ignoring: !isShown,
+              child: AnimatedSlide(
+                offset: isShown ? Offset.zero : const Offset(1.15, 0),
+                duration: const Duration(milliseconds: 260),
+                curve: Curves.easeOutCubic,
+                child: AnimatedOpacity(
+                  opacity: isShown ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 210),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final trackHeight = constraints.maxHeight;
+                      final travel = math.max(0.0, trackHeight - _thumbHeight);
+                      final currentOffset =
+                          isHorizontal ? viewRect.left : viewRect.top;
+                      final fraction =
+                          (currentOffset / maxExtent).clamp(0.0, 1.0);
+                      final naturalTop = fraction * travel;
+                      final thumbTop =
+                          (_dragThumbTop ?? naturalTop).clamp(0.0, travel);
+                      final page = (controller.pageNumber ?? 1).clamp(1, total);
+                      final progressPercent =
+                          ((page / total) * 100).round().clamp(1, 100);
+                      final handleColors = _handleColors;
 
-              return Semantics(
-                label: 'Page scroll bar',
-                value: 'Page $page of $total',
-                hint: 'Swipe up or down to move through the document',
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTapDown: (details) {
-                    widget.onUserInteraction?.call();
-                    final y = details.localPosition.dy;
-                    final onThumb =
-                        y >= thumbTop && y <= thumbTop + _thumbHeight;
-                    if (onThumb) return;
-                    _applyFraction(
-                      _fractionForPosition(y, travel),
-                      duration: const Duration(milliseconds: 220),
-                    );
-                  },
-                  onVerticalDragStart: (details) {
-                    widget.onUserInteraction?.call();
-                    final y = details.localPosition.dy;
-                    final onThumb =
-                        y >= thumbTop && y <= thumbTop + _thumbHeight;
-                    final startTop = onThumb
-                        ? thumbTop
-                        : (y - _thumbHeight / 2).clamp(0.0, travel);
-                    setState(() {
-                      _dragging = true;
-                      _dragThumbTop = startTop;
-                    });
-                    if (!onThumb) {
-                      _applyFraction(travel <= 0 ? 0 : startTop / travel);
-                    }
-                  },
-                  onVerticalDragUpdate: (details) {
-                    final next =
-                        ((_dragThumbTop ?? thumbTop) + details.delta.dy)
-                            .clamp(0.0, travel);
-                    setState(() => _dragThumbTop = next);
-                    _applyFraction(travel <= 0 ? 0 : next / travel);
-                  },
-                  onVerticalDragEnd: (_) => _endDrag(),
-                  onVerticalDragCancel: _endDrag,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      AnimatedPositioned(
-                        duration: const Duration(milliseconds: 160),
-                        curve: Curves.easeOut,
-                        top: 0,
-                        bottom: 0,
-                        left: (_barWidth - (_dragging ? 6 : 4)) / 2,
-                        width: _dragging ? 6 : 4,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: widget.colorMode.track,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        ),
-                      ),
-                      if (_dragging)
-                        Positioned(
-                          top: thumbTop + (_thumbHeight - 38) / 2,
-                          right: _barWidth + 10,
-                          child: Container(
-                            height: 38,
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            decoration: BoxDecoration(
-                              color: widget.colorMode.chromeGlass,
-                              borderRadius: BorderRadius.circular(19),
-                              border: Border.all(
-                                color: widget.colorMode.border,
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withOpacity(0.18),
-                                  blurRadius: 12,
-                                  offset: const Offset(0, 4),
+                      return Semantics(
+                        label: 'Page scroll bar',
+                        value: 'Page $page of $total',
+                        hint: 'Swipe up or down to move through the document',
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTapDown: (details) {
+                            widget.onUserInteraction?.call();
+                            _revealAndScheduleHide();
+                            final y = details.localPosition.dy;
+                            final onThumb =
+                                y >= thumbTop && y <= thumbTop + _thumbHeight;
+                            if (onThumb) return;
+                            _applyFraction(
+                              _fractionForPosition(y, travel),
+                              duration: const Duration(milliseconds: 220),
+                            );
+                          },
+                          onVerticalDragStart: (details) {
+                            widget.onUserInteraction?.call();
+                            _hideTimer?.cancel();
+                            final y = details.localPosition.dy;
+                            final onThumb =
+                                y >= thumbTop && y <= thumbTop + _thumbHeight;
+                            final startTop = onThumb
+                                ? thumbTop
+                                : (y - _thumbHeight / 2).clamp(0.0, travel);
+                            setState(() {
+                              _dragging = true;
+                              _visible = true;
+                              _dragThumbTop = startTop;
+                            });
+                            if (!onThumb) {
+                              _applyFraction(
+                                travel <= 0 ? 0 : startTop / travel,
+                              );
+                            }
+                          },
+                          onVerticalDragUpdate: (details) {
+                            final next =
+                                ((_dragThumbTop ?? thumbTop) + details.delta.dy)
+                                    .clamp(0.0, travel);
+                            setState(() => _dragThumbTop = next);
+                            _applyFraction(travel <= 0 ? 0 : next / travel);
+                          },
+                          onVerticalDragEnd: (_) => _endDrag(),
+                          onVerticalDragCancel: _endDrag,
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              AnimatedPositioned(
+                                duration: const Duration(milliseconds: 160),
+                                curve: Curves.easeOut,
+                                top: 0,
+                                bottom: 0,
+                                left: (_barWidth - (_dragging ? 6 : 4)) / 2,
+                                width: _dragging ? 6 : 4,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: widget.colorMode.track,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
                                 ),
-                              ],
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              'Page $page of $total',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: widget.colorMode.foreground,
                               ),
-                            ),
+                              Positioned(
+                                top: 0,
+                                height: thumbTop + _thumbHeight * 0.5,
+                                left: (_barWidth - (_dragging ? 6 : 4)) / 2,
+                                width: _dragging ? 6 : 4,
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [
+                                        handleColors.first.withOpacity(0.72),
+                                        handleColors.last.withOpacity(0.88),
+                                      ],
+                                    ),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                ),
+                              ),
+                              if (_dragging)
+                                Positioned(
+                                  top: thumbTop + (_thumbHeight - 44) / 2,
+                                  right: _barWidth + 12,
+                                  child: Container(
+                                    height: 44,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: widget.colorMode.chromeGlass,
+                                      borderRadius: BorderRadius.circular(22),
+                                      border: Border.all(
+                                        color: handleColors[1].withOpacity(0.4),
+                                      ),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: handleColors[1]
+                                              .withOpacity(0.22),
+                                          blurRadius: 16,
+                                          offset: const Offset(0, 4),
+                                        ),
+                                        BoxShadow(
+                                          color:
+                                              Colors.black.withOpacity(0.16),
+                                          blurRadius: 10,
+                                          offset: const Offset(0, 3),
+                                        ),
+                                      ],
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          width: 8,
+                                          height: 22,
+                                          decoration: BoxDecoration(
+                                            gradient: LinearGradient(
+                                              begin: Alignment.topCenter,
+                                              end: Alignment.bottomCenter,
+                                              colors: handleColors,
+                                            ),
+                                            borderRadius:
+                                                BorderRadius.circular(4),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Column(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              'Page $page of $total',
+                                              style: TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w800,
+                                                color:
+                                                    widget.colorMode.foreground,
+                                              ),
+                                            ),
+                                            Text(
+                                              '$progressPercent% read',
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w600,
+                                                color:
+                                                    widget.colorMode.subtitle,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              Positioned(
+                                top: thumbTop,
+                                left: 0,
+                                right: 0,
+                                height: _thumbHeight,
+                                child: AnimatedScale(
+                                  scale: _dragging ? 1.08 : 1.0,
+                                  duration: const Duration(milliseconds: 150),
+                                  curve: Curves.easeOut,
+                                  child: _buildThumb(page, total, handleColors),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      Positioned(
-                        top: thumbTop,
-                        left: 0,
-                        right: 0,
-                        height: _thumbHeight,
-                        child: AnimatedScale(
-                          scale: _dragging ? 1.07 : 1.0,
-                          duration: const Duration(milliseconds: 150),
-                          curve: Curves.easeOut,
-                          child: _buildThumb(page, total),
-                        ),
-                      ),
-                    ],
+                      );
+                    },
                   ),
                 ),
-              );
-            },
+              ),
+            ),
           ),
         );
       },
     );
   }
 
-  Widget _buildThumb(int page, int total) {
-    final accent = widget.colorMode.accent;
-    final gradientEnd = Color.lerp(accent, Colors.black, 0.30)!;
+  Widget _buildThumb(int page, int total, List<Color> handleColors) {
     final pageFontSize = page >= 1000
         ? 10.5
         : page >= 100
@@ -4921,50 +5103,108 @@ class _PageScrollBarState extends State<_PageScrollBar> {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [accent, gradientEnd],
+          colors: handleColors,
+          stops: const [0.0, 0.52, 1.0],
         ),
         borderRadius: BorderRadius.circular(_barWidth / 2),
         border: Border.all(
-          color: widget.colorMode.thumbBorder,
+          color: Colors.white.withOpacity(widget.colorMode.isDark ? 0.35 : 0.7),
           width: 1.4,
         ),
         boxShadow: [
           BoxShadow(
-            color: accent.withOpacity(_dragging ? 0.48 : 0.28),
+            color: handleColors.first.withOpacity(_dragging ? 0.55 : 0.32),
             blurRadius: _dragging ? 18 : 10,
+            offset: const Offset(-1, -2),
+          ),
+          BoxShadow(
+            color: handleColors.last.withOpacity(_dragging ? 0.55 : 0.32),
+            blurRadius: _dragging ? 18 : 10,
+            offset: const Offset(1, 3),
           ),
           BoxShadow(
             color: Colors.black.withOpacity(
-              widget.colorMode.isDark ? 0.55 : 0.24,
+              widget.colorMode.isDark ? 0.5 : 0.2,
             ),
             blurRadius: _dragging ? 12 : 6,
             offset: const Offset(0, 3),
           ),
         ],
       ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+      child: Stack(
         children: [
-          Text(
-            '$page',
-            maxLines: 1,
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: pageFontSize,
-              fontWeight: FontWeight.w800,
-              height: 1.0,
-              letterSpacing: -0.3,
+          // Soft top gloss highlight for a jewel-like pill feel.
+          Positioned(
+            top: 2,
+            left: 5,
+            right: 5,
+            height: 18,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.white.withOpacity(0.36),
+                    Colors.white.withOpacity(0.0),
+                  ],
+                ),
+              ),
             ),
           ),
-          const SizedBox(height: 2),
-          Text(
-            '/$total',
-            maxLines: 1,
-            style: TextStyle(
-              color: Colors.white.withOpacity(0.82),
-              fontSize: 8,
-              fontWeight: FontWeight.w600,
-              height: 1.0,
+          Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 12,
+                  height: 2,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.65),
+                    borderRadius: BorderRadius.circular(1),
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  '$page',
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: pageFontSize,
+                    fontWeight: FontWeight.w800,
+                    height: 1.0,
+                    letterSpacing: -0.3,
+                    shadows: const [
+                      Shadow(
+                        color: Color(0x40000000),
+                        blurRadius: 4,
+                        offset: Offset(0, 1),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '/$total',
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: Colors.white.withOpacity(0.88),
+                    fontSize: 8,
+                    fontWeight: FontWeight.w700,
+                    height: 1.0,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Container(
+                  width: 12,
+                  height: 2,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.65),
+                    borderRadius: BorderRadius.circular(1),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -5034,10 +5274,14 @@ class _PageScrollBarState extends State<_PageScrollBar> {
 
   void _endDrag() {
     if (!mounted) return;
+    _lastVisibleRect = widget.controller.isReady
+        ? widget.controller.visibleRect
+        : null;
     setState(() {
       _dragging = false;
       _dragThumbTop = null;
     });
+    _scheduleHide();
   }
 }
 
