@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' show ImageFilter;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
@@ -12,97 +12,135 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:open_file/open_file.dart';
 import 'package:pdfrx/pdfrx.dart';
+import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../widgets/custom_app_bar.dart';
-import '../widgets/loading_widget.dart';
-
 /// Page colour treatments offered by the reader.
 ///
-/// The chrome colours travel with the treatment so the app bar, search field,
-/// scrubber and floating controls stay legible against the tinted page.
+/// Chrome tokens travel with each treatment so the top bar, bottom dock,
+/// search bar, sheets, and scrubber remain crisp and legible across modes.
 enum _PdfColorMode {
   normal,
-  night,
-  sepia;
+  sepia,
+  night;
 
   String get label => switch (this) {
         _PdfColorMode.normal => 'Normal',
-        _PdfColorMode.night => 'Night',
         _PdfColorMode.sepia => 'Sepia',
+        _PdfColorMode.night => 'Night',
+      };
+
+  String get description => switch (this) {
+        _PdfColorMode.normal => 'Crisp daylight paper',
+        _PdfColorMode.sepia => 'Warm low-glare ink',
+        _PdfColorMode.night => 'Dark inverted reading',
       };
 
   IconData get icon => switch (this) {
         _PdfColorMode.normal => Icons.light_mode_rounded,
-        _PdfColorMode.night => Icons.dark_mode_rounded,
         _PdfColorMode.sepia => Icons.local_cafe_rounded,
-      };
-
-  String get tooltip => switch (this) {
-        _PdfColorMode.normal => 'Normal colours',
-        _PdfColorMode.night => 'Inverted night colours',
-        _PdfColorMode.sepia => 'Warm, higher-contrast sepia',
+        _PdfColorMode.night => Icons.dark_mode_rounded,
       };
 
   bool get isDark => this == _PdfColorMode.night;
 
   Color get scaffoldBackground => switch (this) {
-        _PdfColorMode.normal => const Color(0xFFE8EBEF),
-        _PdfColorMode.night => const Color(0xFF121212),
+        _PdfColorMode.normal => const Color(0xFFE9EEF4),
         _PdfColorMode.sepia => const Color(0xFFE7D9BE),
+        _PdfColorMode.night => const Color(0xFF0E1116),
       };
 
   Color get surface => switch (this) {
         _PdfColorMode.normal => Colors.white,
-        _PdfColorMode.night => const Color(0xFF1E1E1E),
-        _PdfColorMode.sepia => const Color(0xFFF7EFDD),
+        _PdfColorMode.sepia => const Color(0xFFF7EFDE),
+        _PdfColorMode.night => const Color(0xFF181D26),
+      };
+
+  Color get chromeGlass => switch (this) {
+        _PdfColorMode.normal => const Color(0xEBFFFFFF),
+        _PdfColorMode.sepia => const Color(0xF0F6ECDA),
+        _PdfColorMode.night => const Color(0xEB171C24),
       };
 
   Color get fieldFill => switch (this) {
-        _PdfColorMode.normal => const Color(0xFFF2F4F7),
-        _PdfColorMode.night => const Color(0xFF2A2A2A),
-        _PdfColorMode.sepia => const Color(0xFFEDE0C6),
+        _PdfColorMode.normal => const Color(0xFFF1F4F9),
+        _PdfColorMode.sepia => const Color(0xFFECE0C7),
+        _PdfColorMode.night => const Color(0xFF232A36),
       };
 
   Color get foreground => switch (this) {
-        _PdfColorMode.normal => Colors.black87,
-        _PdfColorMode.night => Colors.white,
-        _PdfColorMode.sepia => const Color(0xFF4A3B2A),
+        _PdfColorMode.normal => const Color(0xFF0F172A),
+        _PdfColorMode.sepia => const Color(0xFF3E2E1E),
+        _PdfColorMode.night => const Color(0xFFF1F5F9),
       };
 
   Color get subtitle => switch (this) {
-        _PdfColorMode.normal => Colors.black54,
-        _PdfColorMode.night => Colors.white60,
-        _PdfColorMode.sepia => const Color(0xB34A3B2A),
+        _PdfColorMode.normal => const Color(0xFF64748B),
+        _PdfColorMode.sepia => const Color(0xFF7B6349),
+        _PdfColorMode.night => const Color(0xFF94A3B8),
+      };
+
+  Color get accent => switch (this) {
+        _PdfColorMode.normal => const Color(0xFF4F46E5),
+        _PdfColorMode.sepia => const Color(0xFFB45309),
+        _PdfColorMode.night => const Color(0xFF60A5FA),
       };
 
   Color get border => switch (this) {
-        _PdfColorMode.normal => const Color(0x0F000000),
-        _PdfColorMode.night => const Color(0x1AFFFFFF),
-        _PdfColorMode.sepia => const Color(0x2E4A3B2A),
+        _PdfColorMode.normal => const Color(0x140F172A),
+        _PdfColorMode.sepia => const Color(0x243E2E1E),
+        _PdfColorMode.night => const Color(0x1FFFFFFF),
       };
 
   Color get track => switch (this) {
-        _PdfColorMode.normal => const Color(0x1A000000),
-        _PdfColorMode.night => const Color(0x38FFFFFF),
-        _PdfColorMode.sepia => const Color(0x2E4A3B2A),
+        _PdfColorMode.normal => const Color(0x1F0F172A),
+        _PdfColorMode.sepia => const Color(0x2E3E2E1E),
+        _PdfColorMode.night => const Color(0x33FFFFFF),
       };
 
   Color get thumbBorder => switch (this) {
-        _PdfColorMode.normal => const Color(0xD9FFFFFF),
+        _PdfColorMode.normal => const Color(0xEBFFFFFF),
+        _PdfColorMode.sepia => const Color(0xEBFFF4E0),
         _PdfColorMode.night => const Color(0x47FFFFFF),
-        _PdfColorMode.sepia => const Color(0xD9FFF3DF),
+      };
+
+  Color get paperPreview => switch (this) {
+        _PdfColorMode.normal => const Color(0xFFFFFFFF),
+        _PdfColorMode.sepia => const Color(0xFFF4ECD8),
+        _PdfColorMode.night => const Color(0xFF141820),
+      };
+
+  Color get inkPreview => switch (this) {
+        _PdfColorMode.normal => const Color(0xFF0F172A),
+        _PdfColorMode.sepia => const Color(0xFF3B2F2A),
+        _PdfColorMode.night => const Color(0xFFE2E8F0),
+      };
+}
+
+/// Page arrangement supported by the reader.
+enum _PdfReadingDirection {
+  vertical,
+  horizontal;
+
+  String get label => switch (this) {
+        _PdfReadingDirection.vertical => 'Vertical',
+        _PdfReadingDirection.horizontal => 'Horizontal',
+      };
+
+  IconData get icon => switch (this) {
+        _PdfReadingDirection.vertical => Icons.view_day_rounded,
+        _PdfReadingDirection.horizontal => Icons.view_carousel_rounded,
       };
 }
 
 /// An in-app PDF viewer for local and online PDFs.
 ///
-/// This PDFium-based viewer is built on `pdfrx` and is shared by every
-/// supported platform. It provides continuous scrolling, pinch/scroll zoom,
-/// page navigation, full-text search, bookmarks and lazy page rendering for
-/// long textbooks.
+/// This PDFium-based viewer is built on `pdfrx` and shared across every
+/// supported platform. It provides continuous vertical/horizontal scrolling,
+/// pinch/wheel zoom, clickable PDF links, full-text search, page thumbnails,
+/// table of contents, bookmarks, reading position memory, and text selection.
 class InAppPdfViewerPage extends StatefulWidget {
   const InAppPdfViewerPage({
     super.key,
@@ -181,6 +219,9 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
     0,
   ]);
 
+  static const String _prefColorModeKey = 'pdf_viewer_color_mode';
+  static const String _prefDirectionKey = 'pdf_viewer_reading_direction';
+
   final PdfViewerController _controller = PdfViewerController();
   late final PdfTextSearcher _searcher;
   late final List<PdfViewerPagePaintCallback> _pagePaintCallbacks;
@@ -191,21 +232,38 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
 
   /// Turns a silently blank document into an actionable error + retry.
   Timer? _readyWatchdog;
+  Timer? _zoomHudTimer;
+  Timer? _savePageTimer;
 
   Uint8List? _bytes;
   bool _loading = true;
   double? _downloadProgress;
+  int _downloadedBytes = 0;
+  int? _downloadTotalBytes;
   String? _error;
+  String? _errorDetail;
 
   int? _totalPages;
   int _currentPage = 1;
+  int? _savedLastPage;
+  double _currentZoom = 1.0;
+  bool _showZoomHud = false;
   bool _ready = false;
   bool _textSelectionEnabled = false;
+  String _selectedText = '';
   bool _askingPassword = false;
   _PdfColorMode _colorMode = _PdfColorMode.normal;
+  _PdfReadingDirection _readingDirection = _PdfReadingDirection.vertical;
   bool _isFullscreen = false;
-  bool _appBarVisible = true;
+  bool _chromeVisible = true;
   bool _searchVisible = false;
+  bool _searchCaseSensitive = false;
+  bool _searchPending = false;
+  String _lastQuery = '';
+  String? _initialPassword;
+
+  // Outline cache so opening the Table of Contents repeatedly is instant.
+  Future<List<PdfOutlineNode>>? _outlineFuture;
 
   // Raw pointer tracking for tap-to-toggle chrome. A Listener is used instead
   // of a GestureDetector so pdfrx keeps receiving its own gestures.
@@ -213,9 +271,6 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
   Offset? _documentTapStart;
   DateTime? _documentTapStartTime;
   bool _documentTapMoved = false;
-  bool _searchPending = false;
-  String _lastQuery = '';
-  String? _initialPassword;
 
   late final Ticker _autoScrollTicker;
   bool _autoScrollEnabled = false;
@@ -256,8 +311,8 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
       _searcher.pageTextMatchPaintCallback,
     ];
     _removeSearchListener = _searcher.addListener(_handleSearchChanged);
+    _controller.addListener(_handleControllerChanged);
     _autoScrollTicker = createTicker(_handleAutoScrollTick);
-    _loadBookmarks();
     _load(initial: true);
   }
 
@@ -269,7 +324,11 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
     _readyWatchdog?.cancel();
+    _zoomHudTimer?.cancel();
+    _savePageTimer?.cancel();
+    _persistLastPageNow();
     _autoScrollTicker.dispose();
+    _controller.removeListener(_handleControllerChanged);
     _removeSearchListener();
     _searcher.dispose();
     _searchController.dispose();
@@ -283,6 +342,8 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
     // background; re-apply immersive mode so fullscreen survives the trip.
     if (state == AppLifecycleState.resumed && _isFullscreen) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    } else if (state == AppLifecycleState.paused) {
+      _persistLastPageNow();
     }
   }
 
@@ -292,11 +353,19 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
         _PdfColorMode.sepia => _sepiaModeFilter,
       };
 
-  /// The search app bar must stay visible while typing, even in fullscreen.
-  bool get _showAppBar => _searchVisible || (!_isFullscreen && _appBarVisible);
+  /// The top bar stays visible while searching, even in fullscreen.
+  bool get _showTopBar => _searchVisible || (!_isFullscreen && _chromeVisible);
 
-  /// Sepia maps every colour onto a warm luminance ramp, so the usual yellow
-  /// highlight would blend into the paper. Use a darker amber instead.
+  /// The floating bottom dock hides during search, fullscreen, or auto-scroll.
+  bool get _showBottomDock =>
+      _ready &&
+      !_searchVisible &&
+      !_isFullscreen &&
+      _chromeVisible &&
+      !_autoScrollEnabled;
+
+  /// Sepia maps every colour onto a warm luminance ramp, so standard yellow
+  /// blends into the paper; use deeper amber highlights instead.
   Color get _matchHighlightColor => _colorMode == _PdfColorMode.sepia
       ? const Color(0x99B45309)
       : Colors.yellow.withOpacity(0.55);
@@ -308,32 +377,107 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
   String get _autoScrollSpeedLabel =>
       _autoScrollSpeedLabels[_autoScrollSpeedIndex];
 
+  String get _documentHash =>
+      '${(widget.filePath ?? widget.pdfUrl ?? widget.title).hashCode}';
+
   String get _sourceName {
     final base = widget.filePath ?? widget.pdfUrl ?? widget.title;
     return '$base#viewer=$_loadGeneration';
   }
 
-  String get _bookmarkKey =>
-      'bookmarks_${(widget.filePath ?? widget.pdfUrl ?? widget.title).hashCode}';
+  String get _bookmarkKey => 'bookmarks_$_documentHash';
+  String get _lastPageKey => 'last_page_$_documentHash';
+
+  Future<void> _loadPreferences() async {
+    try {
+      final prefs = _prefs ?? await SharedPreferences.getInstance();
+      _prefs = prefs;
+
+      final savedBookmarks =
+          prefs.getStringList(_bookmarkKey) ?? const <String>[];
+      final savedPage = prefs.getInt(_lastPageKey);
+      final savedModeName = prefs.getString(_prefColorModeKey);
+      final savedDirName = prefs.getString(_prefDirectionKey);
+
+      final restoredMode = _PdfColorMode.values
+          .where((m) => m.name == savedModeName)
+          .firstOrNull;
+      final restoredDir = _PdfReadingDirection.values
+          .where((d) => d.name == savedDirName)
+          .firstOrNull;
+
+      if (!mounted) return;
+      setState(() {
+        _bookmarkedPages
+          ..clear()
+          ..addAll(savedBookmarks.map(int.tryParse).whereType<int>());
+        _savedLastPage = savedPage;
+        if (restoredMode != null) _colorMode = restoredMode;
+        if (restoredDir != null) _readingDirection = restoredDir;
+      });
+    } catch (_) {
+      // Preferences are convenience data; storage errors must never block
+      // opening the PDF.
+    }
+  }
+
+  Future<void> _saveBookmarks() async {
+    try {
+      final prefs = _prefs ?? await SharedPreferences.getInstance();
+      _prefs = prefs;
+      final pages = _bookmarkedPages.toList()..sort();
+      await prefs.setStringList(
+        _bookmarkKey,
+        pages.map((page) => '$page').toList(),
+      );
+    } catch (_) {}
+  }
+
+  void _scheduleSaveLastPage(int page) {
+    _savePageTimer?.cancel();
+    _savePageTimer = Timer(const Duration(milliseconds: 500), () {
+      _persistLastPageNow(page: page);
+    });
+  }
+
+  void _persistLastPageNow({int? page}) {
+    if (!_ready || (_totalPages ?? 0) < 1) return;
+    final target = page ?? _currentPage;
+    final prefs = _prefs;
+    if (prefs != null) {
+      prefs.setInt(_lastPageKey, target);
+    } else {
+      SharedPreferences.getInstance().then((p) {
+        _prefs = p;
+        p.setInt(_lastPageKey, target);
+      }).catchError((_) {});
+    }
+  }
 
   Future<void> _load({bool initial = false}) async {
     _resetSearch();
     _cancelReadyWatchdog();
     if (_autoScrollEnabled) _stopAutoScroll();
+    _outlineFuture = null;
 
     final generation = _loadGeneration + 1;
     if (initial) {
       _loadGeneration = generation;
+      await _loadPreferences();
     } else {
       setState(() {
         _loadGeneration = generation;
         _loading = true;
         _error = null;
+        _errorDetail = null;
         _downloadProgress = null;
+        _downloadedBytes = 0;
+        _downloadTotalBytes = null;
         _bytes = null;
         _ready = false;
         _totalPages = null;
         _currentPage = 1;
+        _selectedText = '';
       });
     }
 
@@ -364,6 +508,7 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
         _bytes = bytes;
         _loading = false;
         _error = null;
+        _errorDetail = null;
       });
       _startReadyWatchdog(generation);
     } catch (e) {
@@ -375,6 +520,7 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
             : widget.filePath != null
                 ? 'Could not open the PDF. It may be damaged or password protected.'
                 : 'Could not download the PDF. Check your connection and try again.';
+        _errorDetail = e is _PdfViewerException ? null : e.toString();
       });
     }
   }
@@ -389,12 +535,9 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
         return;
       }
       if (_askingPassword) {
-        // The reader is waiting for the user; give them more time.
         _startReadyWatchdog(generation);
         return;
       }
-      // Some damaged or unsupported PDFs make PDFium fail silently, leaving
-      // the viewer blank. Surface a retry instead of a white screen.
       setState(() {
         _error =
             'This PDF could not be displayed. Try opening it in another app.';
@@ -418,7 +561,13 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
       // of the PDF. Follow its confirmation form once and use the real file.
       final confirmationUrl = _extractDriveConfirmationUrl(bytes, original);
       if (confirmationUrl != null) {
-        if (mounted) setState(() => _downloadProgress = null);
+        if (mounted) {
+          setState(() {
+            _downloadProgress = null;
+            _downloadedBytes = 0;
+            _downloadTotalBytes = null;
+          });
+        }
         return _downloadBytes(confirmationUrl, client);
       }
       return bytes;
@@ -438,27 +587,38 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
       );
     }
 
-    final total = response.contentLength ?? 0;
+    final total = response.contentLength;
     var received = 0;
     final builder = BytesBuilder(copy: false);
+    var lastReport = 0;
 
     await for (final chunk in response.stream) {
       builder.add(chunk);
       received += chunk.length;
-      if (total > 0 && mounted) {
+      if (!mounted) continue;
+      if (total != null && total > 0) {
         final progress = received / total;
         final previous = _downloadProgress;
         if (previous == null || progress - previous >= 0.01) {
-          setState(() => _downloadProgress = progress);
+          setState(() {
+            _downloadProgress = progress.clamp(0.0, 1.0);
+            _downloadedBytes = received;
+            _downloadTotalBytes = total;
+          });
         }
+      } else if (received - lastReport >= 64 * 1024) {
+        lastReport = received;
+        setState(() {
+          _downloadedBytes = received;
+          _downloadTotalBytes = null;
+        });
       }
     }
 
     return builder.takeBytes();
   }
 
-  /// Turn the common Google Drive share links into direct downloads. The
-  /// `/file/d/<id>/view` form returns an HTML page, which PDFium cannot read.
+  /// Turn common Google Drive share links into direct downloads.
   String _normaliseUrl(String url) {
     final uri = Uri.parse(url);
     if (uri.host != 'drive.google.com') return url;
@@ -530,214 +690,58 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
     return header.contains('%PDF-');
   }
 
-  Future<void> _loadBookmarks() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      _prefs = prefs;
-      final saved = prefs.getStringList(_bookmarkKey) ?? const <String>[];
-      if (!mounted) return;
-      setState(() {
-        _bookmarkedPages
-          ..clear()
-          ..addAll(saved.map(int.tryParse).whereType<int>());
-      });
-    } catch (_) {
-      // Bookmarks are an optional convenience; storage errors must not stop
-      // the document from opening.
+  void _handleControllerChanged() {
+    if (!mounted || !_ready || !_controller.isReady) return;
+    final zoom = _controller.currentZoom;
+    if ((zoom - _currentZoom).abs() >= 0.02) {
+      _currentZoom = zoom;
+      _triggerZoomHud();
     }
   }
 
-  Future<void> _saveBookmarks() async {
-    try {
-      final prefs = _prefs ?? await SharedPreferences.getInstance();
-      _prefs = prefs;
-      final pages = _bookmarkedPages.toList()..sort();
-      await prefs.setStringList(
-        _bookmarkKey,
-        pages.map((page) => '$page').toList(),
-      );
-    } catch (_) {
-      // Same as above: failing to persist a bookmark is not fatal.
+  void _triggerZoomHud() {
+    _zoomHudTimer?.cancel();
+    if (!_showZoomHud && mounted) {
+      setState(() => _showZoomHud = true);
+    } else if (mounted) {
+      setState(() {});
     }
+    _zoomHudTimer = Timer(const Duration(milliseconds: 1100), () {
+      if (mounted) setState(() => _showZoomHud = false);
+    });
   }
 
-  Future<void> _toggleBookmark() async {
+  Future<void> _toggleBookmark({int? page}) async {
     if (!_ready || (_totalPages ?? 0) == 0) {
       _showMessage('The document is still loading.');
       return;
     }
     if (_autoScrollEnabled) _stopAutoScroll();
 
-    final page = _currentPage;
-    final adding = !_bookmarkedPages.contains(page);
+    final targetPage = page ?? _currentPage;
+    final adding = !_bookmarkedPages.contains(targetPage);
     setState(() {
       if (adding) {
-        _bookmarkedPages.add(page);
+        _bookmarkedPages.add(targetPage);
       } else {
-        _bookmarkedPages.remove(page);
+        _bookmarkedPages.remove(targetPage);
       }
     });
+    HapticFeedback.selectionClick();
     await _saveBookmarks();
 
     if (!mounted) return;
     if (adding) {
       _showMessage(
-        'Page $page bookmarked',
+        'Page $targetPage bookmarked',
         icon: Icons.bookmark_added_rounded,
-        color: Colors.blue.shade700,
+        color: _colorMode.accent,
       );
     } else {
       _showMessage(
-        'Bookmark removed',
+        'Bookmark removed from page $targetPage',
         icon: Icons.bookmark_remove_rounded,
-        color: Colors.grey.shade800,
       );
-    }
-  }
-
-  Future<void> _showBookmarksList() async {
-    var pages = _bookmarkedPages.toList()..sort();
-    if (!mounted) return;
-
-    final selected = await showModalBottomSheet<int>(
-      context: context,
-      backgroundColor: _colorMode.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetContext) {
-        final foreground = _colorMode.foreground;
-
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            return SafeArea(
-              top: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 36,
-                    height: 4,
-                    margin: const EdgeInsets.only(top: 10, bottom: 8),
-                    decoration: BoxDecoration(
-                      color: foreground.withOpacity(0.18),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 4, 8, 4),
-                    child: Row(
-                      children: [
-                        Icon(Icons.bookmarks_rounded, color: foreground),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'Bookmarks',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              color: foreground,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Close',
-                          icon: Icon(Icons.close_rounded, color: foreground),
-                          onPressed: () => Navigator.of(sheetContext).pop(),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (pages.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-                      child: Text(
-                        'No bookmarks yet.\nTap the bookmark icon to save the current page.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: foreground.withOpacity(0.65),
-                          height: 1.4,
-                        ),
-                      ),
-                    )
-                  else
-                    Flexible(
-                      child: ListView.builder(
-                        shrinkWrap: true,
-                        padding: const EdgeInsets.only(bottom: 12),
-                        itemCount: pages.length,
-                        itemBuilder: (context, index) {
-                          final page = pages[index];
-                          final current = page == _currentPage;
-                          return ListTile(
-                            dense: true,
-                            leading: Icon(
-                              Icons.bookmark_rounded,
-                              color: current
-                                  ? Theme.of(context).colorScheme.primary
-                                  : foreground.withOpacity(0.65),
-                            ),
-                            title: Text(
-                              'Page $page',
-                              style: TextStyle(
-                                color: foreground,
-                                fontWeight:
-                                    current ? FontWeight.w700 : FontWeight.w500,
-                              ),
-                            ),
-                            subtitle: current
-                                ? Text(
-                                    'Current page',
-                                    style: TextStyle(
-                                      color: foreground.withOpacity(0.6),
-                                      fontSize: 12,
-                                    ),
-                                  )
-                                : null,
-                            trailing: IconButton(
-                              tooltip: 'Remove bookmark',
-                              icon: const Icon(Icons.delete_outline_rounded),
-                              color: Colors.red.shade400,
-                              onPressed: () async {
-                                setState(() => _bookmarkedPages.remove(page));
-                                setSheetState(
-                                  () =>
-                                      pages = _bookmarkedPages.toList()..sort(),
-                                );
-                                await _saveBookmarks();
-                              },
-                            ),
-                            onTap: () => Navigator.of(sheetContext).pop(page),
-                          );
-                        },
-                      ),
-                    ),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
-
-    if (selected != null && mounted) await _goToPage(selected);
-  }
-
-  Future<void> _sharePdf() async {
-    try {
-      if (widget.filePath != null) {
-        await Share.shareXFiles(
-          [XFile(widget.filePath!)],
-          subject: widget.title,
-          text: 'Sharing PDF: ${widget.title}',
-        );
-      } else if (widget.pdfUrl != null) {
-        await Share.share(widget.pdfUrl!, subject: widget.title);
-      }
-    } catch (_) {
-      if (mounted) {
-        _showMessage('Sharing is not available on this device.');
-      }
     }
   }
 
@@ -753,15 +757,29 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
         _ready = true;
         _totalPages = 0;
         _currentPage = 1;
+        _currentZoom = controller.currentZoom;
       });
       return;
     }
-    final page = (controller.pageNumber ?? 1).clamp(1, total);
+
+    final initialPage = (controller.pageNumber ?? 1).clamp(1, total);
     setState(() {
       _ready = true;
       _totalPages = total;
-      _currentPage = page;
+      _currentPage = initialPage;
+      _currentZoom = controller.currentZoom;
+      _outlineFuture = document.loadOutline();
     });
+
+    final resumePage = _savedLastPage;
+    if (resumePage != null && resumePage > 1 && resumePage <= total) {
+      _showMessage(
+        'Resumed at page $resumePage',
+        icon: Icons.history_rounded,
+        actionLabel: 'Page 1',
+        onAction: () => _goToPage(1),
+      );
+    }
   }
 
   void _handleDocumentChanged(PdfDocument? document) {
@@ -772,6 +790,7 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
       if (_searchVisible || _searcher.matches.isNotEmpty) {
         _resetSearch();
       }
+      _outlineFuture = null;
       if (_totalPages != null || _ready) {
         setState(() {
           _totalPages = null;
@@ -781,15 +800,12 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
       return;
     }
     _cancelReadyWatchdog();
+    _outlineFuture ??= document?.loadOutline();
     if (pages == _totalPages) return;
 
     setState(() {
       _totalPages = pages;
-      if (pages > 0) {
-        _currentPage = _currentPage.clamp(1, pages);
-      } else {
-        _currentPage = 1;
-      }
+      _currentPage = pages > 0 ? _currentPage.clamp(1, pages) : 1;
     });
   }
 
@@ -800,6 +816,7 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
     final page = total == null ? pageNumber : pageNumber.clamp(1, total);
     if (page == _currentPage) return;
     setState(() => _currentPage = page);
+    _scheduleSaveLastPage(page);
   }
 
   Future<String?> _askForPassword() async {
@@ -812,48 +829,89 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
     _askingPassword = true;
 
     final textController = TextEditingController();
+    var obscure = true;
     try {
       final password = await showDialog<String>(
         context: context,
         barrierDismissible: false,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('Password required'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('This PDF is password protected.'),
-              const SizedBox(height: 16),
-              TextField(
-                controller: textController,
-                autofocus: true,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Password',
-                  border: OutlineInputBorder(),
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            backgroundColor: _colorMode.surface,
+            surfaceTintColor: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+            ),
+            title: Row(
+              children: [
+                Icon(Icons.lock_outline_rounded, color: _colorMode.accent),
+                const SizedBox(width: 10),
+                Text(
+                  'Password required',
+                  style: TextStyle(color: _colorMode.foreground),
                 ),
-                onSubmitted: (value) {
-                  if (value.isNotEmpty) {
-                    Navigator.of(dialogContext).pop(value);
+              ],
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'This PDF is protected. Enter its password to unlock.',
+                  style: TextStyle(color: _colorMode.subtitle, fontSize: 13.5),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: textController,
+                  autofocus: true,
+                  obscureText: obscure,
+                  style: TextStyle(color: _colorMode.foreground),
+                  decoration: InputDecoration(
+                    labelText: 'Password',
+                    filled: true,
+                    fillColor: _colorMode.fieldFill,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                    suffixIcon: IconButton(
+                      tooltip: obscure ? 'Show password' : 'Hide password',
+                      icon: Icon(
+                        obscure
+                            ? Icons.visibility_rounded
+                            : Icons.visibility_off_rounded,
+                        size: 20,
+                      ),
+                      onPressed: () =>
+                          setDialogState(() => obscure = !obscure),
+                    ),
+                  ),
+                  onSubmitted: (value) {
+                    if (value.isNotEmpty) {
+                      Navigator.of(dialogContext).pop(value);
+                    }
+                  },
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: _colorMode.accent,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () {
+                  if (textController.text.isNotEmpty) {
+                    Navigator.of(dialogContext).pop(textController.text);
                   }
                 },
+                child: const Text('Unlock'),
               ),
             ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (textController.text.isNotEmpty) {
-                  Navigator.of(dialogContext).pop(textController.text);
-                }
-              },
-              child: const Text('Open'),
-            ),
-          ],
         ),
       );
       return password;
@@ -945,14 +1003,6 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
     );
   }
 
-  void _toggleAutoScroll() {
-    if (_autoScrollEnabled) {
-      _stopAutoScroll();
-      return;
-    }
-    _startAutoScroll();
-  }
-
   void _startAutoScroll() {
     if (_autoScrollEnabled) return;
     if (!_ready) {
@@ -962,11 +1012,20 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
 
     final viewRect = _controller.visibleRect;
     final documentSize = _controller.documentSize;
-    if (documentSize.height - viewRect.height <= 1) {
+    final isHorizontal = _readingDirection == _PdfReadingDirection.horizontal;
+    final remaining = isHorizontal
+        ? documentSize.width - viewRect.width
+        : documentSize.height - viewRect.height;
+
+    if (remaining <= 1) {
       _showMessage('This document fits on screen; nothing to auto-scroll.');
       return;
     }
-    if (viewRect.bottom >= documentSize.height - 1) {
+
+    final atEnd = isHorizontal
+        ? viewRect.right >= documentSize.width - 1
+        : viewRect.bottom >= documentSize.height - 1;
+    if (atEnd) {
       _showMessage(
         'You are at the end of the document.',
         icon: Icons.info_outline_rounded,
@@ -1031,21 +1090,26 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
         Duration.microsecondsPerSecond;
     _autoScrollLastElapsed = elapsed;
     if (rawDeltaSeconds <= 0) return;
-    // Keep a long frame (or a trip to the background) from making the page
-    // jump a long way in one step.
+    // Cap elapsed delta so a background trip never leaps ahead.
     final deltaSeconds = math.min(rawDeltaSeconds, 0.1);
 
     final pixels = _autoScrollBasePixelsPerSecond *
         _autoScrollSpeedValues[_autoScrollSpeedIndex] *
         deltaSeconds;
+    final isHorizontal = _readingDirection == _PdfReadingDirection.horizontal;
     final before = _controller.visibleRect;
-    final documentHeight = _controller.documentSize.height;
-    final matrix = _controller.value.clone()..translate(0.0, -pixels);
+    final documentSize = _controller.documentSize;
+    final matrix = _controller.value.clone()
+      ..translate(isHorizontal ? -pixels : 0.0, isHorizontal ? 0.0 : -pixels);
     _controller.value = matrix;
     final after = _controller.visibleRect;
 
-    final reachedEnd = after.bottom >= documentHeight - 1;
-    final didNotMove = (after.top - before.top).abs() < 0.01;
+    final reachedEnd = isHorizontal
+        ? after.right >= documentSize.width - 1
+        : after.bottom >= documentSize.height - 1;
+    final didNotMove = isHorizontal
+        ? (after.left - before.left).abs() < 0.01
+        : (after.top - before.top).abs() < 0.01;
     if (reachedEnd || didNotMove) {
       _stopAutoScroll();
       _showMessage(
@@ -1077,20 +1141,66 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
     final page = await showDialog<int>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Go to page'),
-        content: TextField(
-          controller: textController,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          decoration: InputDecoration(
-            hintText: 'Page number',
-            helperText: '1 – $total',
-          ),
-          onSubmitted: (value) {
-            final page = int.tryParse(value);
-            if (page != null) Navigator.of(dialogContext).pop(page);
-          },
+        backgroundColor: _colorMode.surface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+        ),
+        title: Row(
+          children: [
+            Icon(Icons.tag_rounded, color: _colorMode.accent),
+            const SizedBox(width: 10),
+            Text(
+              'Go to page',
+              style: TextStyle(color: _colorMode.foreground),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: textController,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              style: TextStyle(
+                color: _colorMode.foreground,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+              ),
+              decoration: InputDecoration(
+                hintText: 'Page number',
+                helperText: 'Enter a page between 1 and $total',
+                helperStyle: TextStyle(color: _colorMode.subtitle),
+                filled: true,
+                fillColor: _colorMode.fieldFill,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+              onSubmitted: (value) {
+                final parsed = int.tryParse(value);
+                if (parsed != null) Navigator.of(dialogContext).pop(parsed);
+              },
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                ActionChip(
+                  label: const Text('First (1)'),
+                  onPressed: () => Navigator.of(dialogContext).pop(1),
+                ),
+                const SizedBox(width: 8),
+                ActionChip(
+                  label: Text('Last ($total)'),
+                  onPressed: () => Navigator.of(dialogContext).pop(total),
+                ),
+              ],
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -1098,9 +1208,13 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
             child: const Text('Cancel'),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: _colorMode.accent,
+              foregroundColor: Colors.white,
+            ),
             onPressed: () {
-              final page = int.tryParse(textController.text);
-              if (page != null) Navigator.of(dialogContext).pop(page);
+              final parsed = int.tryParse(textController.text);
+              if (parsed != null) Navigator.of(dialogContext).pop(parsed);
             },
             child: const Text('Go'),
           ),
@@ -1109,8 +1223,7 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
     );
     textController.dispose();
 
-    if (!mounted) return;
-    if (page == null) return;
+    if (!mounted || page == null) return;
     if (page < 1 || page > total) {
       _showMessage('Enter a page number between 1 and $total.');
       return;
@@ -1118,13 +1231,18 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
     await _goToPage(page);
   }
 
-  void _openSearch() {
+  void _openSearch({String? initialQuery}) {
     if (!_ready) return;
     if (_autoScrollEnabled) _stopAutoScroll();
     setState(() {
       _searchVisible = true;
-      _appBarVisible = true;
+      _chromeVisible = true;
     });
+    if (initialQuery != null && initialQuery.trim().isNotEmpty) {
+      final clean = initialQuery.trim();
+      _searchController.text = clean;
+      _onSearchChanged(clean, immediate: true);
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _searchVisible) _searchFocusNode.requestFocus();
     });
@@ -1186,7 +1304,7 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
     if (mounted) setState(() {});
   }
 
-  void _onSearchChanged(String value) {
+  void _onSearchChanged(String value, {bool immediate = false}) {
     if (!_ready) return;
     final query = value.trim();
 
@@ -1197,12 +1315,24 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
       return;
     }
 
-    if (query == _lastQuery) return;
+    if (!immediate && query == _lastQuery) return;
 
     _lastQuery = query;
     _searcher.resetTextSearch();
     setState(() => _searchPending = true);
-    _searcher.startTextSearch(query, caseInsensitive: true);
+    _searcher.startTextSearch(
+      query,
+      caseInsensitive: !_searchCaseSensitive,
+      searchImmediately: immediate,
+    );
+  }
+
+  void _toggleSearchCaseSensitive() {
+    setState(() => _searchCaseSensitive = !_searchCaseSensitive);
+    final query = _searchController.text.trim();
+    if (query.isNotEmpty) {
+      _onSearchChanged(query, immediate: true);
+    }
   }
 
   void _handleEscape() {
@@ -1210,20 +1340,49 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
       _closeSearch();
       return;
     }
+    if (_textSelectionEnabled) {
+      _disableTextSelection();
+      return;
+    }
     if (_isFullscreen) _exitFullscreen();
   }
 
+  void _toggleTextSelection() {
+    if (_autoScrollEnabled) _stopAutoScroll();
+    setState(() {
+      _textSelectionEnabled = !_textSelectionEnabled;
+      _selectedText = '';
+    });
+    HapticFeedback.selectionClick();
+  }
+
+  void _disableTextSelection() {
+    if (!_textSelectionEnabled) return;
+    setState(() {
+      _textSelectionEnabled = false;
+      _selectedText = '';
+    });
+  }
+
+  Future<void> _copySelectedText() async {
+    final text = _selectedText.trim();
+    if (text.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: text));
+    HapticFeedback.selectionClick();
+    if (!mounted) return;
+    _showMessage(
+      'Copied to clipboard',
+      icon: Icons.content_copy_rounded,
+      color: _colorMode.accent,
+    );
+  }
+
   /// Enters or leaves distraction-free reading.
-  ///
-  /// On mobile this also hides the status and navigation bars; on desktop it
-  /// hides the in-app chrome, which is as close to fullscreen as the platform
-  /// allows without a window-management plugin.
   void _toggleFullscreen() {
     final next = !_isFullscreen;
     setState(() {
       _isFullscreen = next;
-      // Returning from fullscreen should always bring the chrome back.
-      if (!next) _appBarVisible = true;
+      if (!next) _chromeVisible = true;
     });
 
     if (next) {
@@ -1243,12 +1402,30 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
     if (mode == _colorMode) return;
     setState(() => _colorMode = mode);
     HapticFeedback.selectionClick();
+    _prefs?.setString(_prefColorModeKey, mode.name);
+  }
+
+  void _setReadingDirection(_PdfReadingDirection direction) {
+    if (direction == _readingDirection) return;
+    if (_autoScrollEnabled) _stopAutoScroll();
+    final pageToPreserve = _currentPage;
+    setState(() => _readingDirection = direction);
+    HapticFeedback.selectionClick();
+    _prefs?.setString(_prefDirectionKey, direction.name);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_ready || !_controller.isReady) return;
+      _controller.relayout();
+      _controller.goToPage(
+        pageNumber: pageToPreserve,
+        duration: const Duration(milliseconds: 220),
+      );
+    });
   }
 
   void _handleDocumentPointerDown(PointerDownEvent event) {
     _documentPointers++;
     if (_documentPointers > 1) {
-      // Pinch/zoom and multi-touch selection are not taps.
       _documentTapMoved = true;
       return;
     }
@@ -1282,7 +1459,7 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
         const Duration(milliseconds: 350)) {
       return;
     }
-    _toggleAppBar();
+    _toggleChrome();
   }
 
   void _handleDocumentPointerCancel(PointerCancelEvent event) {
@@ -1294,10 +1471,64 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
     }
   }
 
-  void _toggleAppBar() {
-    // Search needs the app bar, and fullscreen already hides it on purpose.
-    if (_searchVisible || _isFullscreen) return;
-    setState(() => _appBarVisible = !_appBarVisible);
+  void _toggleChrome() {
+    if (_searchVisible || _isFullscreen || _textSelectionEnabled) return;
+    setState(() => _chromeVisible = !_chromeVisible);
+  }
+
+  Future<void> _handleLinkTap(PdfLink link) async {
+    if (link.dest != null) {
+      if (_autoScrollEnabled) _stopAutoScroll();
+      await _controller.goToDest(link.dest);
+      return;
+    }
+    final url = link.url;
+    if (url == null) return;
+
+    if (!mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: _colorMode.surface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+        ),
+        title: Row(
+          children: [
+            Icon(Icons.link_rounded, color: _colorMode.accent),
+            const SizedBox(width: 10),
+            Text(
+              'Open external link?',
+              style: TextStyle(color: _colorMode.foreground, fontSize: 18),
+            ),
+          ],
+        ),
+        content: Text(
+          url.toString(),
+          maxLines: 4,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: _colorMode.subtitle, fontSize: 13.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: _colorMode.accent,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Open'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await launchUrl(url, mode: LaunchMode.externalApplication);
+    }
   }
 
   Future<void> _openExternally() async {
@@ -1311,12 +1542,43 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
           return;
         }
       }
-    } catch (_) {
-      // Fall through to the message below.
-    }
+    } catch (_) {}
 
     if (!mounted) return;
     _showMessage('Could not open the PDF in another application.');
+  }
+
+  Future<void> _sharePdf() async {
+    try {
+      if (widget.filePath != null) {
+        await Share.shareXFiles(
+          [XFile(widget.filePath!)],
+          subject: widget.title,
+          text: 'Sharing PDF: ${widget.title}',
+        );
+      } else if (widget.pdfUrl != null) {
+        await Share.share(widget.pdfUrl!, subject: widget.title);
+      }
+    } catch (_) {
+      if (mounted) {
+        _showMessage('Sharing is not available on this device.');
+      }
+    }
+  }
+
+  Future<void> _printPdf() async {
+    final bytes = _bytes;
+    if (bytes == null) return;
+    try {
+      await Printing.layoutPdf(
+        name: widget.title,
+        onLayout: (_) async => bytes,
+      );
+    } catch (_) {
+      if (mounted) {
+        _showMessage('Printing is not available on this device.');
+      }
+    }
   }
 
   void _retryViewer() {
@@ -1327,13 +1589,340 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
       _ready = false;
       _totalPages = null;
       _currentPage = 1;
+      _outlineFuture = null;
     });
+  }
+
+  PdfPageLayout _layoutPages(List<PdfPage> pages, PdfViewerParams params) {
+    if (_readingDirection == _PdfReadingDirection.horizontal) {
+      final height = pages.fold<double>(
+            0,
+            (prev, page) => math.max(prev, page.height),
+          ) +
+          params.margin * 2;
+      final pageLayouts = <Rect>[];
+      var x = params.margin;
+      for (final page in pages) {
+        pageLayouts.add(
+          Rect.fromLTWH(
+            x,
+            (height - page.height) / 2,
+            page.width,
+            page.height,
+          ),
+        );
+        x += page.width + params.margin;
+      }
+      return PdfPageLayout(
+        pageLayouts: pageLayouts,
+        documentSize: Size(x, height),
+      );
+    }
+
+    final width = pages.fold<double>(
+          0,
+          (prev, page) => math.max(prev, page.width),
+        ) +
+        params.margin * 2;
+    final pageLayouts = <Rect>[];
+    var y = params.margin;
+    for (final page in pages) {
+      pageLayouts.add(
+        Rect.fromLTWH(
+          (width - page.width) / 2,
+          y,
+          page.width,
+          page.height,
+        ),
+      );
+      y += page.height + params.margin;
+    }
+    return PdfPageLayout(
+      pageLayouts: pageLayouts,
+      documentSize: Size(width, y),
+    );
+  }
+
+  Future<List<PdfOutlineNode>> _loadOutlineSafely() async {
+    final result = await _controller.useDocument((doc) => doc.loadOutline());
+    return result ?? const <PdfOutlineNode>[];
+  }
+
+  Future<void> _showNavigatorSheet({int initialTab = 0}) async {
+    if (!_ready || (_totalPages ?? 0) == 0) return;
+    if (_autoScrollEnabled) _stopAutoScroll();
+
+    final total = _totalPages ?? 0;
+    final outlineFuture = _outlineFuture ??= _loadOutlineSafely();
+
+    final result = await showModalBottomSheet<_NavigatorSelection>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => _DocumentNavigatorSheet(
+        initialTab: initialTab,
+        totalPages: total,
+        currentPage: _currentPage,
+        colorMode: _colorMode,
+        colorFilter: _activeColorFilter,
+        documentRef: _controller.documentRef,
+        outlineFuture: outlineFuture,
+        bookmarkedPages: _bookmarkedPages,
+        onToggleBookmark: (page) => _toggleBookmark(page: page),
+        onClearBookmarks: () async {
+          setState(() => _bookmarkedPages.clear());
+          await _saveBookmarks();
+        },
+      ),
+    );
+
+    if (!mounted || result == null) return;
+    if (result.dest != null) {
+      await _controller.goToDest(result.dest);
+    } else if (result.page != null) {
+      await _goToPage(result.page!);
+    }
+  }
+
+  Future<void> _showDisplaySettingsSheet() async {
+    if (_autoScrollEnabled) _stopAutoScroll();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          final zoomPercent = (_currentZoom * 100).round();
+          return _ReaderSettingsSheet(
+            colorMode: _colorMode,
+            readingDirection: _readingDirection,
+            zoomPercent: zoomPercent,
+            autoScrollEnabled: _autoScrollEnabled,
+            autoScrollSpeedLabel: _autoScrollSpeedLabel,
+            autoScrollSpeedIndex: _autoScrollSpeedIndex,
+            speedLabels: _autoScrollSpeedLabels,
+            ready: _ready,
+            onColorModeSelected: (mode) {
+              _setColorMode(mode);
+              setSheetState(() {});
+            },
+            onDirectionSelected: (dir) {
+              _setReadingDirection(dir);
+              setSheetState(() {});
+            },
+            onZoomIn: () async {
+              await _zoomIn();
+              setSheetState(() {});
+            },
+            onZoomOut: () async {
+              await _zoomOut();
+              setSheetState(() {});
+            },
+            onFitWidth: () async {
+              await _fitWidth();
+              setSheetState(() {});
+            },
+            onFitPage: () async {
+              await _fitPage();
+              setSheetState(() {});
+            },
+            onActualSize: () async {
+              await _actualSize();
+              setSheetState(() {});
+            },
+            onStartAutoScroll: () {
+              Navigator.of(sheetContext).pop();
+              _startAutoScroll();
+            },
+            onSpeedIndexSelected: (index) {
+              setState(() => _autoScrollSpeedIndex = index);
+              setSheetState(() {});
+              HapticFeedback.selectionClick();
+            },
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _showDocumentInfoDialog() async {
+    final total = _totalPages;
+    final byteCount = _bytes?.length;
+    final sourceLabel = widget.filePath ?? widget.pdfUrl ?? 'Unknown';
+    String pageSizeLabel = '—';
+    if (_ready && _controller.isReady && _controller.layout.pageLayouts.isNotEmpty) {
+      final rect = _controller.layout.pageLayouts[
+          (_currentPage - 1).clamp(0, _controller.layout.pageLayouts.length - 1)];
+      pageSizeLabel = '${rect.width.round()} × ${rect.height.round()} pt';
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: _colorMode.surface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+        ),
+        title: Row(
+          children: [
+            Icon(Icons.info_outline_rounded, color: _colorMode.accent),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Document details',
+                style: TextStyle(color: _colorMode.foreground, fontSize: 18),
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _InfoRow(
+              label: 'Title',
+              value: widget.title,
+              colorMode: _colorMode,
+            ),
+            _InfoRow(
+              label: 'Pages',
+              value: total == null ? '—' : '$total',
+              colorMode: _colorMode,
+            ),
+            _InfoRow(
+              label: 'File size',
+              value: byteCount == null ? '—' : _formatBytes(byteCount),
+              colorMode: _colorMode,
+            ),
+            _InfoRow(
+              label: 'Page size',
+              value: pageSizeLabel,
+              colorMode: _colorMode,
+            ),
+            _InfoRow(
+              label: 'Bookmarks',
+              value: '${_bookmarkedPages.length}',
+              colorMode: _colorMode,
+            ),
+            _InfoRow(
+              label: widget.filePath != null ? 'Location' : 'Source URL',
+              value: sourceLabel,
+              colorMode: _colorMode,
+              maxLines: 3,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showKeyboardShortcuts() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: _colorMode.surface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+        ),
+        title: Row(
+          children: [
+            Icon(Icons.keyboard_rounded, color: _colorMode.accent),
+            const SizedBox(width: 10),
+            Text(
+              'Keyboard shortcuts',
+              style: TextStyle(color: _colorMode.foreground, fontSize: 18),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 380,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _ShortcutRow(
+                  keys: '← / →',
+                  action: 'Previous / next page',
+                  colorMode: _colorMode,
+                ),
+                _ShortcutRow(
+                  keys: 'PgUp / PgDn',
+                  action: 'Previous / next page',
+                  colorMode: _colorMode,
+                ),
+                _ShortcutRow(
+                  keys: 'Home / End',
+                  action: 'First / last page',
+                  colorMode: _colorMode,
+                ),
+                _ShortcutRow(
+                  keys: '↑ / ↓',
+                  action: 'Scroll vertically',
+                  colorMode: _colorMode,
+                ),
+                _ShortcutRow(
+                  keys: 'Ctrl + / −',
+                  action: 'Zoom in / out',
+                  colorMode: _colorMode,
+                ),
+                _ShortcutRow(
+                  keys: 'Ctrl+0 / 1 / 2',
+                  action: 'Fit page / width / 100%',
+                  colorMode: _colorMode,
+                ),
+                _ShortcutRow(
+                  keys: 'Ctrl+F',
+                  action: 'Search in document',
+                  colorMode: _colorMode,
+                ),
+                _ShortcutRow(
+                  keys: 'Ctrl+G',
+                  action: 'Go to page',
+                  colorMode: _colorMode,
+                ),
+                _ShortcutRow(
+                  keys: 'Ctrl+B',
+                  action: 'Toggle bookmark',
+                  colorMode: _colorMode,
+                ),
+                _ShortcutRow(
+                  keys: 'F11',
+                  action: 'Toggle fullscreen',
+                  colorMode: _colorMode,
+                ),
+                _ShortcutRow(
+                  keys: 'Esc',
+                  action: 'Close bar / exit fullscreen',
+                  colorMode: _colorMode,
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showMessage(
     String message, {
     IconData? icon,
     Color? color,
+    String? actionLabel,
+    VoidCallback? onAction,
   }) {
     if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -1344,500 +1933,312 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
           content: Row(
             children: [
               if (icon != null) ...[
-                Icon(icon, color: Colors.white, size: 20),
+                Icon(icon, color: Colors.white, size: 19),
                 const SizedBox(width: 10),
               ],
-              Expanded(child: Text(message)),
+              Expanded(
+                child: Text(
+                  message,
+                  style: const TextStyle(fontWeight: FontWeight.w500),
+                ),
+              ),
             ],
           ),
-          backgroundColor: color,
+          action: actionLabel != null && onAction != null
+              ? SnackBarAction(
+                  label: actionLabel,
+                  textColor: Colors.white,
+                  onPressed: onAction,
+                )
+              : null,
+          backgroundColor: color ?? const Color(0xFF1E293B),
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
           ),
-          margin: const EdgeInsets.all(16),
-          duration: const Duration(seconds: 2),
+          margin: EdgeInsets.fromLTRB(
+            16,
+            0,
+            16,
+            _showBottomDock ? 82 : 18,
+          ),
+          duration: const Duration(milliseconds: 2200),
         ),
       );
   }
 
   @override
   Widget build(BuildContext context) {
-    return CallbackShortcuts(
-      bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.arrowLeft): _previousPage,
-        const SingleActivator(LogicalKeyboardKey.arrowRight): _nextPage,
-        const SingleActivator(LogicalKeyboardKey.pageUp): _previousPage,
-        const SingleActivator(LogicalKeyboardKey.pageDown): _nextPage,
-        const SingleActivator(LogicalKeyboardKey.home): _firstPage,
-        const SingleActivator(LogicalKeyboardKey.end): _lastPage,
-        const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
-            _scrollBy(0, -48),
-        const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
-            _scrollBy(0, 48),
-        const SingleActivator(LogicalKeyboardKey.keyF, control: true):
-            _openSearch,
-        const SingleActivator(LogicalKeyboardKey.f11): _toggleFullscreen,
-        const SingleActivator(LogicalKeyboardKey.escape): _handleEscape,
-        const SingleActivator(LogicalKeyboardKey.equal, control: true): _zoomIn,
-        const SingleActivator(
-          LogicalKeyboardKey.equal,
-          control: true,
-          shift: true,
-        ): _zoomIn,
-        const SingleActivator(LogicalKeyboardKey.add, control: true): _zoomIn,
-        const SingleActivator(LogicalKeyboardKey.numpadAdd, control: true):
-            _zoomIn,
-        const SingleActivator(LogicalKeyboardKey.minus, control: true):
-            _zoomOut,
-        const SingleActivator(LogicalKeyboardKey.numpadSubtract, control: true):
-            _zoomOut,
-        const SingleActivator(LogicalKeyboardKey.digit0, control: true):
-            _fitPage,
-        const SingleActivator(LogicalKeyboardKey.digit1, control: true):
-            _fitWidth,
-        const SingleActivator(LogicalKeyboardKey.digit2, control: true):
-            _actualSize,
-      },
-      child: Focus(
-        autofocus: true,
-        child: PopScope(
-          canPop: !_searchVisible && !_isFullscreen,
-          onPopInvokedWithResult: (didPop, result) {
-            if (didPop) return;
-            if (_searchVisible) {
-              _closeSearch();
-            } else if (_isFullscreen) {
-              _exitFullscreen();
-            }
-          },
-          child: Scaffold(
-            backgroundColor: _colorMode.scaffoldBackground,
-            appBar: !_showAppBar
-                ? null
-                : _searchVisible
-                    ? _buildSearchAppBar()
-                    : CustomAppBar(
-                        title: widget.title,
-                        showNotification: false,
-                        actions: [
-                          IconButton(
-                            tooltip: _searchVisible ? 'Close search' : 'Search',
-                            icon: Icon(
-                              _searchVisible
-                                  ? Icons.search_off_rounded
-                                  : Icons.search_rounded,
-                            ),
-                            onPressed: _ready
-                                ? (_searchVisible ? _closeSearch : _openSearch)
-                                : null,
-                          ),
-                          IconButton(
-                            tooltip: _bookmarkedPages.contains(_currentPage)
-                                ? 'Remove bookmark'
-                                : 'Bookmark this page',
-                            icon: Icon(
-                              _bookmarkedPages.contains(_currentPage)
-                                  ? Icons.bookmark_rounded
-                                  : Icons.bookmark_border_rounded,
-                            ),
-                            onPressed: _ready && (_totalPages ?? 0) > 0
-                                ? _toggleBookmark
-                                : null,
-                          ),
-                          PopupMenuButton<String>(
-                            tooltip: 'View options',
-                            icon: const Icon(Icons.more_vert_rounded),
-                            menuPadding:
-                                const EdgeInsets.symmetric(vertical: 6),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(20),
-                              side: BorderSide(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .outlineVariant
-                                    .withOpacity(0.5),
-                              ),
-                            ),
-                            elevation: 14,
-                            shadowColor: Colors.black.withOpacity(0.25),
-                            surfaceTintColor: Colors.transparent,
-                            color: Theme.of(context).colorScheme.surface,
-                            constraints: const BoxConstraints(
-                              minWidth: 280,
-                              maxWidth: 320,
-                            ),
-                            onSelected: (value) {
-                              // Any menu action other than the reading-flow controls
-                              // is an explicit interruption of the reading flow.
-                              const readingFlowActions = <String>{
-                                'autoscroll-toggle',
-                                'autoscroll-speed',
-                                'fullscreen',
-                                'color-normal',
-                                'color-night',
-                                'color-sepia',
-                              };
-                              if (_autoScrollEnabled &&
-                                  !readingFlowActions.contains(value)) {
-                                _stopAutoScroll();
-                              }
-                              switch (value) {
-                                case 'open-external':
-                                  _openExternally();
-                                case 'goto-page':
-                                  _showGoToPageDialog();
-                                case 'previous-page':
-                                  _previousPage();
-                                case 'next-page':
-                                  _nextPage();
-                                case 'first-page':
-                                  _firstPage();
-                                case 'last-page':
-                                  _lastPage();
-                                case 'autoscroll-toggle':
-                                  _toggleAutoScroll();
-                                case 'autoscroll-speed':
-                                  _cycleAutoScrollSpeed();
-                                case 'zoom-in':
-                                  _zoomIn();
-                                case 'zoom-out':
-                                  _zoomOut();
-                                case 'fit-width':
-                                  _fitWidth();
-                                case 'fit-page':
-                                  _fitPage();
-                                case 'actual-size':
-                                  _actualSize();
-                                case 'fullscreen':
-                                  _toggleFullscreen();
-                                case 'color-normal':
-                                  _setColorMode(_PdfColorMode.normal);
-                                case 'color-night':
-                                  _setColorMode(_PdfColorMode.night);
-                                case 'color-sepia':
-                                  _setColorMode(_PdfColorMode.sepia);
-                                case 'select-text':
-                                  setState(
-                                    () => _textSelectionEnabled =
-                                        !_textSelectionEnabled,
-                                  );
-                                case 'bookmarks':
-                                  _showBookmarksList();
-                                case 'share':
-                                  _sharePdf();
-                                case 'keyboard-shortcuts':
-                                  _showKeyboardShortcuts();
-                              }
-                            },
-                            itemBuilder: (context) {
-                              final showShortcuts = !Platform.isAndroid;
-                              final canShare = Platform.isAndroid ||
-                                  Platform.isMacOS ||
-                                  Platform.isWindows;
-                              final total = _totalPages;
-                              final hasPages =
-                                  _ready && total != null && total > 0;
-                              final canGoBack = total != null &&
-                                  total > 0 &&
-                                  _ready &&
-                                  _currentPage > 1;
-                              final canGoForward = total != null &&
-                                  total > 0 &&
-                                  _ready &&
-                                  _currentPage < total;
+    final systemOverlayStyle = _colorMode.isDark
+        ? SystemUiOverlayStyle.light
+        : SystemUiOverlayStyle.dark;
 
-                              // ── helpers ────────────────────────────────────────
-                              final cs = Theme.of(context).colorScheme;
-
-                              PopupMenuItem<String> item({
-                                required String value,
-                                required IconData icon,
-                                required String label,
-                                String? shortcut,
-                                bool enabled = true,
-                                Color? iconColor,
-                                bool active = false,
-                              }) {
-                                return PopupMenuItem<String>(
-                                  value: value,
-                                  enabled: enabled,
-                                  padding: EdgeInsets.zero,
-                                  height: 36,
-                                  child: _MenuRow(
-                                    icon: icon,
-                                    label: label,
-                                    shortcut: shortcut,
-                                    enabled: enabled,
-                                    iconColor: iconColor,
-                                    active: active,
-                                    activeColor: iconColor ?? cs.primary,
-                                  ),
-                                );
-                              }
-
-                              PopupMenuItem<String> sectionHeader(
-                                  String title) {
-                                return PopupMenuItem<String>(
-                                  enabled: false,
-                                  height: 22,
-                                  padding:
-                                      const EdgeInsets.fromLTRB(16, 6, 16, 0),
-                                  child: Text(
-                                    title.toUpperCase(),
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: 1.1,
-                                      color: cs.onSurface.withOpacity(0.42),
-                                    ),
-                                  ),
-                                );
-                              }
-
-                              // Two side-by-side tappable cells in one row
-                              PopupMenuItem<String> pairedItem({
-                                required IconData icon1,
-                                required String label1,
-                                required String value1,
-                                bool enabled1 = true,
-                                required IconData icon2,
-                                required String label2,
-                                required String value2,
-                                bool enabled2 = true,
-                                Color? iconColor,
-                              }) {
-                                return PopupMenuItem<String>(
-                                  enabled: false,
-                                  padding: EdgeInsets.zero,
-                                  height: 44,
-                                  child: _PairedMenuRow(
-                                    icon1: icon1,
-                                    label1: label1,
-                                    value1: value1,
-                                    enabled1: enabled1,
-                                    icon2: icon2,
-                                    label2: label2,
-                                    value2: value2,
-                                    enabled2: enabled2,
-                                    iconColor: iconColor ?? cs.primary,
-                                  ),
-                                );
-                              }
-
-                              // Multiple side-by-side tappable cells in a single row
-                              PopupMenuItem<String> multiItem({
-                                required List<_MenuActionItem> items,
-                                Color? iconColor,
-                                double height = 54,
-                              }) {
-                                return PopupMenuItem<String>(
-                                  enabled: false,
-                                  padding: EdgeInsets.zero,
-                                  height: height,
-                                  child: _MultiMenuRow(
-                                    items: items,
-                                    iconColor: iconColor ?? cs.primary,
-                                  ),
-                                );
-                              }
-
-                              PopupMenuDivider divider() =>
-                                  const PopupMenuDivider(height: 1);
-
-                              // ── items ───────────────────────────────────────────
-                              return [
-                                // ── File ───────────────────────────────────────
-                                sectionHeader('File'),
-                                item(
-                                  value: 'open-external',
-                                  icon: Icons.open_in_new_rounded,
-                                  label: 'Open in another app',
-                                  iconColor: const Color(0xFF6366F1),
-                                ),
-                                if (canShare)
-                                  item(
-                                    value: 'share',
-                                    icon: Icons.share_rounded,
-                                    label: 'Share',
-                                    iconColor: const Color(0xFF0EA5E9),
-                                  ),
-                                divider(),
-
-                                // ── Navigation ─────────────────────────────────
-                                sectionHeader('Navigation'),
-                                item(
-                                  value: 'goto-page',
-                                  icon: Icons.tag_rounded,
-                                  label: 'Go to page…',
-                                  shortcut: total == null
-                                      ? null
-                                      : '$_currentPage / $total',
-                                  enabled: hasPages,
-                                  iconColor: const Color(0xFF8B5CF6),
-                                ),
-                                multiItem(
-                                  iconColor: const Color(0xFF8B5CF6),
-                                  items: [
-                                    _MenuActionItem(
-                                      icon: Icons.first_page_rounded,
-                                      label: 'First',
-                                      value: 'first-page',
-                                      enabled: canGoBack,
-                                      tooltip: 'First page',
-                                    ),
-                                    _MenuActionItem(
-                                      icon: Icons.arrow_back_ios_new_rounded,
-                                      label: 'Previous',
-                                      value: 'previous-page',
-                                      enabled: canGoBack,
-                                      tooltip: 'Previous page',
-                                    ),
-                                    _MenuActionItem(
-                                      icon: Icons.arrow_forward_ios_rounded,
-                                      label: 'Next',
-                                      value: 'next-page',
-                                      enabled: canGoForward,
-                                      tooltip: 'Next page',
-                                    ),
-                                    _MenuActionItem(
-                                      icon: Icons.last_page_rounded,
-                                      label: 'Last',
-                                      value: 'last-page',
-                                      enabled: canGoForward,
-                                      tooltip: 'Last page',
-                                    ),
-                                  ],
-                                ),
-                                divider(),
-
-                                // ── Auto-scroll ────────────────────────────────
-                                sectionHeader('Auto-scroll'),
-                                item(
-                                  value: 'autoscroll-toggle',
-                                  icon: _autoScrollEnabled
-                                      ? Icons.stop_rounded
-                                      : Icons.play_arrow_rounded,
-                                  label: _autoScrollEnabled
-                                      ? 'Stop auto-scroll'
-                                      : 'Start auto-scroll',
-                                  shortcut: _autoScrollPaused ? 'PAUSED' : null,
-                                  enabled: hasPages,
-                                  iconColor: const Color(0xFF10B981),
-                                  active: _autoScrollEnabled,
-                                ),
-                                item(
-                                  value: 'autoscroll-speed',
-                                  icon: Icons.speed_rounded,
-                                  label: 'Auto-scroll speed',
-                                  shortcut: _autoScrollSpeedLabel,
-                                  enabled: hasPages,
-                                  iconColor: const Color(0xFF10B981),
-                                ),
-                                divider(),
-
-                                // ── Zoom ───────────────────────────────────────
-                                sectionHeader('Zoom'),
-                                pairedItem(
-                                  icon1: Icons.zoom_in_rounded,
-                                  label1: 'Zoom in',
-                                  value1: 'zoom-in',
-                                  enabled1: _ready,
-                                  icon2: Icons.zoom_out_rounded,
-                                  label2: 'Zoom out',
-                                  value2: 'zoom-out',
-                                  enabled2: _ready,
-                                  iconColor: const Color(0xFF10B981),
-                                ),
-                                multiItem(
-                                  iconColor: const Color(0xFF10B981),
-                                  items: [
-                                    _MenuActionItem(
-                                      icon: Icons.width_full_rounded,
-                                      label: 'Fit width',
-                                      value: 'fit-width',
-                                      tooltip: 'Fit width',
-                                    ),
-                                    _MenuActionItem(
-                                      icon: Icons.fit_screen_rounded,
-                                      label: 'Fit page',
-                                      value: 'fit-page',
-                                      tooltip: 'Fit page',
-                                    ),
-                                    _MenuActionItem(
-                                      icon: Icons.crop_free_rounded,
-                                      label: 'Actual size',
-                                      value: 'actual-size',
-                                      tooltip: 'Actual size (100%)',
-                                    ),
-                                  ],
-                                ),
-                                divider(),
-
-                                // ── Color mode ─────────────────────────────────
-                                sectionHeader('Color mode'),
-                                multiItem(
-                                  iconColor: const Color(0xFFF59E0B),
-                                  items: [
-                                    for (final mode in _PdfColorMode.values)
-                                      _MenuActionItem(
-                                        icon: mode.icon,
-                                        label: mode.label,
-                                        value: 'color-${mode.name}',
-                                        active: _colorMode == mode,
-                                        tooltip: mode.tooltip,
-                                      ),
-                                  ],
-                                ),
-                                divider(),
-
-                                // ── Tools ──────────────────────────────────────
-                                sectionHeader('Tools'),
-                                item(
-                                  value: 'fullscreen',
-                                  icon: _isFullscreen
-                                      ? Icons.fullscreen_exit_rounded
-                                      : Icons.fullscreen_rounded,
-                                  label: _isFullscreen
-                                      ? 'Exit fullscreen'
-                                      : 'Fullscreen',
-                                  shortcut: showShortcuts ? 'F11' : null,
-                                  iconColor: const Color(0xFF6366F1),
-                                  active: _isFullscreen,
-                                ),
-                                item(
-                                  value: 'select-text',
-                                  icon: Icons.text_fields_rounded,
-                                  label: 'Select text',
-                                  iconColor: const Color(0xFF0EA5E9),
-                                  active: _textSelectionEnabled,
-                                ),
-                                item(
-                                  value: 'bookmarks',
-                                  icon: Icons.bookmarks_rounded,
-                                  label:
-                                      'Bookmarks (${_bookmarkedPages.length})',
-                                  iconColor: const Color(0xFFEF4444),
-                                  active: _bookmarkedPages.isNotEmpty,
-                                ),
-                                if (showShortcuts) ...[
-                                  divider(),
-                                  item(
-                                    value: 'keyboard-shortcuts',
-                                    icon: Icons.keyboard_rounded,
-                                    label: 'Keyboard shortcuts',
-                                    iconColor: const Color(0xFF64748B),
-                                  ),
-                                ],
-                              ];
-                            },
-                          ),
-                        ],
-                      ),
-            body: _buildBody(),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: systemOverlayStyle,
+      child: CallbackShortcuts(
+        bindings: <ShortcutActivator, VoidCallback>{
+          const SingleActivator(LogicalKeyboardKey.arrowLeft): _previousPage,
+          const SingleActivator(LogicalKeyboardKey.arrowRight): _nextPage,
+          const SingleActivator(LogicalKeyboardKey.pageUp): _previousPage,
+          const SingleActivator(LogicalKeyboardKey.pageDown): _nextPage,
+          const SingleActivator(LogicalKeyboardKey.home): _firstPage,
+          const SingleActivator(LogicalKeyboardKey.end): _lastPage,
+          const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+              _scrollBy(0, -48),
+          const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+              _scrollBy(0, 48),
+          const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+              _openSearch,
+          const SingleActivator(LogicalKeyboardKey.keyG, control: true):
+              _showGoToPageDialog,
+          const SingleActivator(LogicalKeyboardKey.keyB, control: true): () =>
+              _toggleBookmark(),
+          const SingleActivator(LogicalKeyboardKey.f11): _toggleFullscreen,
+          const SingleActivator(LogicalKeyboardKey.escape): _handleEscape,
+          const SingleActivator(LogicalKeyboardKey.equal, control: true):
+              _zoomIn,
+          const SingleActivator(
+            LogicalKeyboardKey.equal,
+            control: true,
+            shift: true,
+          ): _zoomIn,
+          const SingleActivator(LogicalKeyboardKey.add, control: true): _zoomIn,
+          const SingleActivator(LogicalKeyboardKey.numpadAdd, control: true):
+              _zoomIn,
+          const SingleActivator(LogicalKeyboardKey.minus, control: true):
+              _zoomOut,
+          const SingleActivator(
+            LogicalKeyboardKey.numpadSubtract,
+            control: true,
+          ): _zoomOut,
+          const SingleActivator(LogicalKeyboardKey.digit0, control: true):
+              _fitPage,
+          const SingleActivator(LogicalKeyboardKey.digit1, control: true):
+              _fitWidth,
+          const SingleActivator(LogicalKeyboardKey.digit2, control: true):
+              _actualSize,
+        },
+        child: Focus(
+          autofocus: true,
+          child: PopScope(
+            canPop: !_searchVisible && !_isFullscreen && !_textSelectionEnabled,
+            onPopInvokedWithResult: (didPop, result) {
+              if (didPop) return;
+              if (_searchVisible) {
+                _closeSearch();
+              } else if (_textSelectionEnabled) {
+                _disableTextSelection();
+              } else if (_isFullscreen) {
+                _exitFullscreen();
+              }
+            },
+            child: Scaffold(
+              backgroundColor: _colorMode.scaffoldBackground,
+              appBar: !_showTopBar
+                  ? null
+                  : _searchVisible
+                      ? _buildSearchAppBar()
+                      : _buildReaderAppBar(),
+              body: _buildBody(),
+            ),
           ),
         ),
       ),
+    );
+  }
+
+  PreferredSizeWidget _buildReaderAppBar() {
+    final total = _totalPages;
+    final hasPages = _ready && total != null && total > 0;
+    final isBookmarked = _bookmarkedPages.contains(_currentPage);
+    final zoomPct = (_currentZoom * 100).round();
+    final subtitle = hasPages
+        ? 'Page $_currentPage of $total • $zoomPct%'
+        : (_loading ? 'Loading…' : 'Preparing document…');
+
+    final canShare =
+        Platform.isAndroid || Platform.isMacOS || Platform.isWindows;
+    final showShortcuts = !Platform.isAndroid;
+
+    return _ReaderTopBar(
+      title: widget.title,
+      subtitle: subtitle,
+      colorMode: _colorMode,
+      controller: _controller,
+      readingDirection: _readingDirection,
+      ready: hasPages,
+      isBookmarked: isBookmarked,
+      bookmarkCount: _bookmarkedPages.length,
+      onBack: () => Navigator.of(context).maybePop(),
+      onTitleTap: hasPages ? () => _showNavigatorSheet(initialTab: 0) : null,
+      onSearch: hasPages ? _openSearch : null,
+      onNavigator: hasPages ? () => _showNavigatorSheet(initialTab: 0) : null,
+      onToggleBookmark: hasPages ? () => _toggleBookmark() : null,
+      moreMenu: PopupMenuButton<String>(
+        tooltip: 'More options',
+        icon: Icon(Icons.more_vert_rounded, color: _colorMode.foreground),
+        menuPadding: const EdgeInsets.symmetric(vertical: 8),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: _colorMode.border),
+        ),
+        elevation: 14,
+        shadowColor: Colors.black.withOpacity(0.25),
+        surfaceTintColor: Colors.transparent,
+        color: _colorMode.surface,
+        constraints: const BoxConstraints(minWidth: 236, maxWidth: 276),
+        onSelected: (value) {
+          switch (value) {
+            case 'display-settings':
+              _showDisplaySettingsSheet();
+            case 'toc':
+              _showNavigatorSheet(initialTab: 1);
+            case 'bookmarks':
+              _showNavigatorSheet(initialTab: 2);
+            case 'goto-page':
+              _showGoToPageDialog();
+            case 'share':
+              _sharePdf();
+            case 'print':
+              _printPdf();
+            case 'open-external':
+              _openExternally();
+            case 'doc-info':
+              _showDocumentInfoDialog();
+            case 'keyboard-shortcuts':
+              _showKeyboardShortcuts();
+          }
+        },
+        itemBuilder: (context) => [
+          _buildMenuItem(
+            value: 'display-settings',
+            icon: Icons.tune_rounded,
+            label: 'Display & reading',
+            iconColor: _colorMode.accent,
+            enabled: hasPages,
+          ),
+          _buildMenuItem(
+            value: 'toc',
+            icon: Icons.toc_rounded,
+            label: 'Table of contents',
+            iconColor: const Color(0xFF0EA5E9),
+            enabled: hasPages,
+          ),
+          _buildMenuItem(
+            value: 'bookmarks',
+            icon: Icons.bookmarks_rounded,
+            label: 'Bookmarks (${_bookmarkedPages.length})',
+            iconColor: const Color(0xFFEF4444),
+            enabled: hasPages,
+          ),
+          _buildMenuItem(
+            value: 'goto-page',
+            icon: Icons.tag_rounded,
+            label: 'Go to page…',
+            shortcut: total == null ? null : '$_currentPage/$total',
+            iconColor: const Color(0xFF8B5CF6),
+            enabled: hasPages,
+          ),
+          const PopupMenuDivider(height: 1),
+          if (canShare)
+            _buildMenuItem(
+              value: 'share',
+              icon: Icons.share_rounded,
+              label: 'Share PDF',
+              iconColor: const Color(0xFF0EA5E9),
+            ),
+          if (_bytes != null)
+            _buildMenuItem(
+              value: 'print',
+              icon: Icons.print_rounded,
+              label: 'Print',
+              iconColor: const Color(0xFF10B981),
+            ),
+          _buildMenuItem(
+            value: 'open-external',
+            icon: Icons.open_in_new_rounded,
+            label: 'Open in another app',
+            iconColor: const Color(0xFF6366F1),
+          ),
+          const PopupMenuDivider(height: 1),
+          _buildMenuItem(
+            value: 'doc-info',
+            icon: Icons.info_outline_rounded,
+            label: 'Document info',
+            iconColor: _colorMode.subtitle,
+          ),
+          if (showShortcuts)
+            _buildMenuItem(
+              value: 'keyboard-shortcuts',
+              icon: Icons.keyboard_rounded,
+              label: 'Keyboard shortcuts',
+              iconColor: _colorMode.subtitle,
+            ),
+        ],
+      ),
+    );
+  }
+
+  PopupMenuItem<String> _buildMenuItem({
+    required String value,
+    required IconData icon,
+    required String label,
+    String? shortcut,
+    bool enabled = true,
+    Color? iconColor,
+  }) {
+    return PopupMenuItem<String>(
+      value: value,
+      enabled: enabled,
+      padding: EdgeInsets.zero,
+      height: 44,
+      child: _MenuRow(
+        icon: icon,
+        label: label,
+        shortcut: shortcut,
+        enabled: enabled,
+        iconColor: iconColor,
+        colorMode: _colorMode,
+      ),
+    );
+  }
+
+  PreferredSizeWidget _buildSearchAppBar() {
+    final hasQuery = _searchController.text.trim().isNotEmpty;
+    final matches = _searcher.matches.length;
+    final current = _searcher.currentIndex;
+    final searching =
+        hasQuery && (_searchPending || (_searcher.isSearching && matches == 0));
+    final status = !hasQuery
+        ? ''
+        : matches == 0
+            ? (searching ? 'Searching…' : '0')
+            : '${(current ?? 0) + 1}/$matches';
+    final canNavigate = hasQuery && matches > 0;
+
+    return _ReaderSearchBar(
+      colorMode: _colorMode,
+      controller: _searchController,
+      focusNode: _searchFocusNode,
+      caseSensitive: _searchCaseSensitive,
+      searching: searching,
+      progress: _searcher.isSearching ? _searcher.searchProgress : null,
+      statusText: status,
+      hasMatches: matches > 0,
+      canNavigate: canNavigate,
+      onClose: _closeSearch,
+      onChanged: (v) => _onSearchChanged(v),
+      onSubmitted: (_) {
+        if (_searcher.matches.isNotEmpty) _goToNextMatch();
+      },
+      onClear: () {
+        _searchController.clear();
+        _onSearchChanged('');
+        _searchFocusNode.requestFocus();
+      },
+      onToggleCaseSensitive: _toggleSearchCaseSensitive,
+      onPrevMatch: _goToPrevMatch,
+      onNextMatch: _goToNextMatch,
     );
   }
 
@@ -1847,6 +2248,7 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
     if (_error != null) {
       return _buildErrorState(
         message: _error!,
+        detail: _errorDetail,
         onRetry: _load,
       );
     }
@@ -1859,29 +2261,33 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
       );
     }
 
+    final initialPage = _savedLastPage != null && _savedLastPage! > 1
+        ? _savedLastPage!
+        : 1;
+
     final viewer = LayoutBuilder(
       builder: (context, constraints) {
-        // On desktop platforms (like Linux), the window may have a 0x0 or
-        // very small size during initial frame creation before the window
-        // manager allocates geometry. In pdfrx, if viewSize <= margin * 2,
-        // _calcAlternativeFitScale() computes a negative scale, triggering
-        // assertion `minScale > 0` in InteractiveViewer.
+        // On desktop platforms, the window may start at 0x0 or a tiny size
+        // before layout completes; guard against negative minScale in pdfrx.
         if (constraints.maxWidth <= 28 || constraints.maxHeight <= 28) {
           return const SizedBox.shrink();
         }
 
         final params = PdfViewerParams(
           margin: 14,
-          // Night mode inverts the rendered viewer, so the underlying page and
-          // background colours stay light here.
-          backgroundColor: const Color(0xFFE8EBEF),
+          // Night and Sepia filters run above the viewer, so keep the raw
+          // canvas neutral light here.
+          backgroundColor: _colorMode == _PdfColorMode.normal
+              ? const Color(0xFFE9EEF4)
+              : const Color(0xFFEDEDED),
+          layoutPages: _layoutPages,
           pageDropShadow: BoxShadow(
-            color: Colors.black.withOpacity(0.18),
-            blurRadius: 10,
+            color: Colors.black.withOpacity(0.16),
+            blurRadius: 12,
             spreadRadius: 1,
-            offset: const Offset(0, 3),
+            offset: const Offset(0, 4),
           ),
-          maxImageBytesCachedOnMemory: 100 * 1024 * 1024,
+          maxImageBytesCachedOnMemory: 120 * 1024 * 1024,
           verticalCacheExtent: 1,
           scrollByMouseWheel: 0.25,
           enableKeyboardNavigation: false,
@@ -1889,16 +2295,28 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
           pagePaintCallbacks: _pagePaintCallbacks,
           matchTextColor: _matchHighlightColor,
           activeMatchTextColor: _activeMatchHighlightColor,
+          linkHandlerParams: PdfLinkHandlerParams(
+            onLinkTap: _handleLinkTap,
+            linkColor: _colorMode.accent.withOpacity(0.14),
+          ),
+          onTextSelectionChange: (selections) {
+            if (!mounted) return;
+            final composed = selections
+                .map((s) => s.text.trim())
+                .where((t) => t.isNotEmpty)
+                .join('\n');
+            if (composed != _selectedText) {
+              setState(() => _selectedText = composed);
+            }
+          },
           onViewerReady: _handleViewerReady,
           onDocumentChanged: _handleDocumentChanged,
           onPageChanged: _handlePageChanged,
           onInteractionStart: (_) {
-            // Touching the page while auto-scrolling gives control back to
-            // the reader immediately.
             if (_autoScrollEnabled) _stopAutoScroll();
           },
           loadingBannerBuilder: (context, bytesDownloaded, totalBytes) =>
-              const _ViewerLoadingBanner(),
+              _ViewerLoadingBanner(colorMode: _colorMode),
           errorBannerBuilder: (context, error, stackTrace, documentRef) {
             return _buildErrorState(
               message:
@@ -1909,15 +2327,14 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
           },
         );
 
-        // Local files use PdfViewer.file so PDFium reads the file directly.
-        // The byte path (PdfViewer.data) intermittently fails to paint the
-        // page for single-page documents that fit entirely in the viewport.
+        // Local files use PdfViewer.file so PDFium reads directly from disk.
         final localPath = widget.filePath;
         if (localPath != null) {
           return PdfViewer.file(
             localPath,
             key: ValueKey<String>(_sourceName),
             controller: _controller,
+            initialPageNumber: initialPage,
             passwordProvider: _askForPassword,
             params: params,
           );
@@ -1927,6 +2344,7 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
           key: ValueKey<String>(_sourceName),
           sourceName: _sourceName,
           controller: _controller,
+          initialPageNumber: initialPage,
           passwordProvider: _askForPassword,
           params: params,
         );
@@ -1951,20 +2369,22 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
             ),
           ),
         ),
-        // The old bottom slider/page bar is replaced by this right-edge page
-        // scrubber. It is deliberately outside the colour-filtered layer so
-        // its colours stay accurate.
         if (_ready)
           _PageScrollBar(
             controller: _controller,
             colorMode: _colorMode,
-            onUserInteraction: () => _stopAutoScroll(),
+            readingDirection: _readingDirection,
+            bottomDockVisible: _showBottomDock || _autoScrollEnabled,
+            onUserInteraction: _stopAutoScroll,
           ),
+        _buildZoomHud(),
+        _buildTextSelectionBanner(),
+        _buildBottomDock(),
         _buildAutoScrollControls(),
         if (_isFullscreen)
           Positioned(
-            top: 10 + MediaQuery.viewPaddingOf(context).top,
-            left: 10,
+            top: 12 + MediaQuery.viewPaddingOf(context).top,
+            left: 14,
             child: _FullscreenExitButton(
               colorMode: _colorMode,
               onPressed: _exitFullscreen,
@@ -1974,12 +2394,205 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
     );
   }
 
+  Widget _buildZoomHud() {
+    final topOffset = _showTopBar ? 14.0 : 14.0 + MediaQuery.viewPaddingOf(context).top;
+    return Positioned(
+      top: topOffset,
+      left: 0,
+      right: 0,
+      child: IgnorePointer(
+        child: AnimatedOpacity(
+          opacity: _showZoomHud && !_textSelectionEnabled ? 1.0 : 0.0,
+          duration: const Duration(milliseconds: 160),
+          child: Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              decoration: BoxDecoration(
+                color: _colorMode.chromeGlass,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: _colorMode.border),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.14),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.zoom_in_rounded,
+                    size: 15,
+                    color: _colorMode.accent,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '${(_currentZoom * 100).round()}%',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: _colorMode.foreground,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTextSelectionBanner() {
+    final topOffset = _showTopBar ? 12.0 : 12.0 + MediaQuery.viewPaddingOf(context).top;
+    final hasSelection = _selectedText.trim().isNotEmpty;
+
+    return Positioned(
+      top: topOffset,
+      left: 16,
+      right: 16,
+      child: IgnorePointer(
+        ignoring: !_textSelectionEnabled,
+        child: AnimatedSlide(
+          offset: _textSelectionEnabled ? Offset.zero : const Offset(0, -0.8),
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          child: AnimatedOpacity(
+            opacity: _textSelectionEnabled ? 1 : 0,
+            duration: const Duration(milliseconds: 160),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: Material(
+                  color: _colorMode.chromeGlass,
+                  elevation: 8,
+                  shadowColor: Colors.black.withOpacity(0.18),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    side: BorderSide(color: _colorMode.accent.withOpacity(0.45)),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.text_fields_rounded,
+                          size: 18,
+                          color: _colorMode.accent,
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            hasSelection
+                                ? '${_selectedText.length} chars selected'
+                                : 'Drag across text to select',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: _colorMode.foreground,
+                            ),
+                          ),
+                        ),
+                        if (hasSelection) ...[
+                          const SizedBox(width: 8),
+                          _BannerActionChip(
+                            icon: Icons.content_copy_rounded,
+                            label: 'Copy',
+                            color: _colorMode.accent,
+                            onTap: _copySelectedText,
+                          ),
+                          const SizedBox(width: 6),
+                          _BannerActionChip(
+                            icon: Icons.search_rounded,
+                            label: 'Find',
+                            color: const Color(0xFF0EA5E9),
+                            onTap: () {
+                              final query = _selectedText;
+                              _disableTextSelection();
+                              _openSearch(initialQuery: query);
+                            },
+                          ),
+                        ],
+                        const SizedBox(width: 6),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            foregroundColor: _colorMode.foreground,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          onPressed: _disableTextSelection,
+                          child: const Text('Done'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomDock() {
+    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+    final total = _totalPages ?? 0;
+    final visible = _showBottomDock;
+
+    return Positioned(
+      left: 14,
+      right: 48,
+      bottom: 14 + bottomInset,
+      child: IgnorePointer(
+        ignoring: !visible,
+        child: AnimatedSlide(
+          offset: visible ? Offset.zero : const Offset(0, 0.75),
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          child: AnimatedOpacity(
+            opacity: visible ? 1 : 0,
+            duration: const Duration(milliseconds: 170),
+            child: Center(
+              child: _ReaderBottomDock(
+                colorMode: _colorMode,
+                currentPage: _currentPage,
+                totalPages: total,
+                zoomPercent: (_currentZoom * 100).round(),
+                textSelectionEnabled: _textSelectionEnabled,
+                onPrevPage: _currentPage > 1 ? _previousPage : null,
+                onNextPage: total > 0 && _currentPage < total ? _nextPage : null,
+                onPageChipTap: _showGoToPageDialog,
+                onPageChipLongPress: () => _showNavigatorSheet(initialTab: 0),
+                onZoomOut: _zoomOut,
+                onZoomIn: _zoomIn,
+                onFitWidth: _fitWidth,
+                onToggleTextSelection: _toggleTextSelection,
+                onStartAutoScroll: _startAutoScroll,
+                onOpenSettings: _showDisplaySettingsSheet,
+                onToggleFullscreen: _toggleFullscreen,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildAutoScrollControls() {
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
     return Positioned(
-      left: 0,
-      right: 0,
-      bottom: 18 + bottomInset,
+      left: 14,
+      right: 48,
+      bottom: 16 + bottomInset,
       child: IgnorePointer(
         ignoring: !_autoScrollEnabled,
         child: AnimatedSlide(
@@ -1996,6 +2609,7 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
                 paused: _autoScrollPaused,
                 onTogglePause: _toggleAutoScrollPause,
                 onSpeed: _cycleAutoScrollSpeed,
+                onStop: _stopAutoScroll,
               ),
             ),
           ),
@@ -2006,146 +2620,101 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
 
   Widget _buildLoading() {
     final progress = _downloadProgress;
-    return LoadingWidget(
-      progress: progress ?? 0,
-      loadingText: progress == null ? 'Opening PDF...' : 'Downloading PDF...',
-    );
-  }
+    final subtitle = progress != null && _downloadTotalBytes != null
+        ? '${(progress * 100).round()}% • ${_formatBytes(_downloadedBytes)} / ${_formatBytes(_downloadTotalBytes!)}'
+        : _downloadedBytes > 0
+            ? 'Downloaded ${_formatBytes(_downloadedBytes)}'
+            : widget.filePath != null
+                ? 'Opening document…'
+                : 'Connecting…';
 
-  PreferredSizeWidget _buildSearchAppBar() {
-    final hasQuery = _searchController.text.trim().isNotEmpty;
-    final matches = _searcher.matches.length;
-    final current = _searcher.currentIndex;
-    final searching =
-        hasQuery && (_searchPending || (_searcher.isSearching && matches == 0));
-    final status = !hasQuery
-        ? ''
-        : matches == 0
-            ? (searching ? 'Searching…' : 'No matches')
-            : '${(current ?? 0) + 1} / $matches';
-    final canNavigate = hasQuery && matches > 0;
-    final showStatus = hasQuery && MediaQuery.sizeOf(context).width >= 360;
-
-    return CustomAppBar(
-      title: 'Search',
-      centerTitle: false,
-      showNotification: false,
-      leading: IconButton(
-        tooltip: 'Close search',
-        icon: const Icon(Icons.arrow_back_rounded),
-        onPressed: _closeSearch,
-      ),
-      titleWidget: _buildSearchField(),
-      actions: [
-        if (showStatus)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Center(
-              child: searching
-                  ? const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Text(
-                      status,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: _colorMode.subtitle,
-                      ),
-                    ),
-            ),
-          )
-        else if (searching)
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 8),
-            child: Center(
-              child: SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            ),
-          ),
-        IconButton(
-          tooltip: 'Previous match',
-          visualDensity: VisualDensity.compact,
-          onPressed: canNavigate ? _goToPrevMatch : null,
-          icon: const Icon(Icons.keyboard_arrow_up_rounded),
-        ),
-        IconButton(
-          tooltip: 'Next match',
-          visualDensity: VisualDensity.compact,
-          onPressed: canNavigate ? _goToNextMatch : null,
-          icon: const Icon(Icons.keyboard_arrow_down_rounded),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSearchField() {
-    final foreground = _colorMode.foreground;
-
-    return SizedBox(
-      height: 38,
-      child: TextField(
-        controller: _searchController,
-        focusNode: _searchFocusNode,
-        onChanged: _onSearchChanged,
-        onSubmitted: (_) {
-          if (_searcher.matches.isNotEmpty) _goToNextMatch();
-        },
-        textInputAction: TextInputAction.search,
-        style: TextStyle(color: foreground, fontSize: 14),
-        decoration: InputDecoration(
-          isDense: true,
-          hintText: 'Search in document',
-          hintStyle: TextStyle(
-            color: foreground.withOpacity(0.45),
-            fontSize: 14,
-          ),
-          prefixIcon: Icon(
-            Icons.search_rounded,
-            size: 18,
-            color: foreground.withOpacity(0.65),
-          ),
-          prefixIconConstraints: const BoxConstraints(
-            minWidth: 34,
-            minHeight: 34,
-          ),
-          suffixIcon: _searchController.text.isEmpty
-              ? null
-              : IconButton(
-                  tooltip: 'Clear',
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
-                  ),
-                  icon: Icon(
-                    Icons.cancel_rounded,
-                    size: 17,
-                    color: foreground.withOpacity(0.55),
-                  ),
-                  onPressed: () {
-                    _searchController.clear();
-                    _onSearchChanged('');
-                    _searchFocusNode.requestFocus();
-                  },
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 340),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 28),
+            decoration: BoxDecoration(
+              color: _colorMode.surface,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: _colorMode.border),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.08),
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
                 ),
-          suffixIconConstraints: const BoxConstraints(
-            minWidth: 34,
-            minHeight: 34,
-          ),
-          filled: true,
-          fillColor: _colorMode.fieldFill,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: BorderSide.none,
-          ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 8,
-            vertical: 9,
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 68,
+                  height: 68,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      SizedBox(
+                        width: 68,
+                        height: 68,
+                        child: CircularProgressIndicator(
+                          value: progress,
+                          strokeWidth: 4,
+                          color: _colorMode.accent,
+                          backgroundColor: _colorMode.track,
+                        ),
+                      ),
+                      Icon(
+                        Icons.picture_as_pdf_rounded,
+                        size: 28,
+                        color: _colorMode.accent,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  progress == null ? 'Opening PDF' : 'Downloading PDF',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: _colorMode.foreground,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  widget.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: _colorMode.subtitle,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _colorMode.fieldFill,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    subtitle,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: _colorMode.foreground,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -2163,85 +2732,696 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: Card(
-            elevation: 1,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(28, 28, 28, 24),
+            decoration: BoxDecoration(
+              color: _colorMode.surface,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: _colorMode.border),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.08),
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
+                ),
+              ],
             ),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(28, 28, 28, 24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.red.withOpacity(0.12),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.picture_as_pdf_outlined,
+                    size: 38,
+                    color: Colors.red.shade400,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Text(
+                  'Unable to open this PDF',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w700,
+                    color: _colorMode.foreground,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 1.45,
+                    color: _colorMode.subtitle,
+                  ),
+                ),
+                if (trimmedDetail != null && trimmedDetail.isNotEmpty) ...[
+                  const SizedBox(height: 14),
                   Container(
-                    padding: const EdgeInsets.all(16),
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: Colors.red.shade50,
-                      shape: BoxShape.circle,
+                      color: _colorMode.fieldFill,
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Icon(
-                      Icons.picture_as_pdf_outlined,
-                      size: 40,
-                      color: Colors.red.shade400,
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  const Text(
-                    'Unable to open this PDF',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 19,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    message,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 14,
-                      height: 1.4,
-                      color: Colors.grey.shade700,
-                    ),
-                  ),
-                  if (trimmedDetail != null && trimmedDetail.isNotEmpty) ...[
-                    const SizedBox(height: 14),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade100,
-                        borderRadius: BorderRadius.circular(10),
+                    child: Text(
+                      trimmedDetail,
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: _colorMode.subtitle,
                       ),
-                      child: Text(
-                        trimmedDetail,
-                        maxLines: 4,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.grey.shade700,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 24),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: _colorMode.foreground,
+                        side: BorderSide(color: _colorMode.border),
+                      ),
+                      onPressed: _openExternally,
+                      icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                      label: const Text('Open externally'),
+                    ),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _colorMode.accent,
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: onRetry,
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static String _formatBytes(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1024).toStringAsFixed(0)} KB';
+    }
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+}
+
+/// Sleek theme-aware reader header with title, live page/zoom metadata,
+/// primary actions, and a hairline reading-progress indicator.
+class _ReaderTopBar extends StatelessWidget implements PreferredSizeWidget {
+  const _ReaderTopBar({
+    required this.title,
+    required this.subtitle,
+    required this.colorMode,
+    required this.controller,
+    required this.readingDirection,
+    required this.ready,
+    required this.isBookmarked,
+    required this.bookmarkCount,
+    required this.onBack,
+    required this.onTitleTap,
+    required this.onSearch,
+    required this.onNavigator,
+    required this.onToggleBookmark,
+    required this.moreMenu,
+  });
+
+  final String title;
+  final String subtitle;
+  final _PdfColorMode colorMode;
+  final PdfViewerController controller;
+  final _PdfReadingDirection readingDirection;
+  final bool ready;
+  final bool isBookmarked;
+  final int bookmarkCount;
+  final VoidCallback onBack;
+  final VoidCallback? onTitleTap;
+  final VoidCallback? onSearch;
+  final VoidCallback? onNavigator;
+  final VoidCallback? onToggleBookmark;
+  final Widget moreMenu;
+
+  @override
+  Size get preferredSize => const Size.fromHeight(58);
+
+  @override
+  Widget build(BuildContext context) {
+    final topPadding = MediaQuery.paddingOf(context).top;
+    final foreground = colorMode.foreground;
+
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+        child: Container(
+          height: preferredSize.height + topPadding,
+          padding: EdgeInsets.only(top: topPadding),
+          decoration: BoxDecoration(
+            color: colorMode.chromeGlass,
+            border: Border(
+              bottom: BorderSide(color: colorMode.border),
+            ),
+          ),
+          child: Column(
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: 'Back',
+                      icon: Icon(Icons.arrow_back_rounded, color: foreground),
+                      onPressed: onBack,
+                    ),
+                    Expanded(
+                      child: InkWell(
+                        onTap: onTitleTap,
+                        borderRadius: BorderRadius.circular(10),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 6,
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: foreground,
+                                  letterSpacing: -0.2,
+                                ),
+                              ),
+                              const SizedBox(height: 1),
+                              Text(
+                                subtitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: colorMode.subtitle,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
+                    IconButton(
+                      tooltip: 'Search (Ctrl+F)',
+                      icon: Icon(
+                        Icons.search_rounded,
+                        color: onSearch != null
+                            ? foreground
+                            : foreground.withOpacity(0.35),
+                      ),
+                      onPressed: onSearch,
+                    ),
+                    IconButton(
+                      tooltip: 'Pages, contents & bookmarks',
+                      icon: Icon(
+                        Icons.grid_view_rounded,
+                        color: onNavigator != null
+                            ? foreground
+                            : foreground.withOpacity(0.35),
+                      ),
+                      onPressed: onNavigator,
+                    ),
+                    IconButton(
+                      tooltip: isBookmarked
+                          ? 'Remove bookmark'
+                          : 'Bookmark this page',
+                      icon: Icon(
+                        isBookmarked
+                            ? Icons.bookmark_rounded
+                            : Icons.bookmark_border_rounded,
+                        color: onToggleBookmark == null
+                            ? foreground.withOpacity(0.35)
+                            : isBookmarked
+                                ? colorMode.accent
+                                : foreground,
+                      ),
+                      onPressed: onToggleBookmark,
+                    ),
+                    moreMenu,
                   ],
-                  const SizedBox(height: 24),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    alignment: WrapAlignment.center,
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: _openExternally,
-                        icon: const Icon(Icons.open_in_new_rounded),
-                        label: const Text('Open externally'),
+                ),
+              ),
+              if (ready)
+                ListenableBuilder(
+                  listenable: controller,
+                  builder: (context, _) {
+                    double fraction = 0;
+                    if (controller.isReady) {
+                      final docSize = controller.documentSize;
+                      final viewRect = controller.visibleRect;
+                      final isHoriz =
+                          readingDirection == _PdfReadingDirection.horizontal;
+                      final maxExtent = isHoriz
+                          ? docSize.width - viewRect.width
+                          : docSize.height - viewRect.height;
+                      if (maxExtent > 1) {
+                        final pos = isHoriz ? viewRect.left : viewRect.top;
+                        fraction = (pos / maxExtent).clamp(0.0, 1.0);
+                      } else {
+                        fraction = 1.0;
+                      }
+                    }
+                    return SizedBox(
+                      height: 2.5,
+                      child: LinearProgressIndicator(
+                        value: fraction,
+                        backgroundColor: Colors.transparent,
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          colorMode.accent,
+                        ),
                       ),
-                      FilledButton.icon(
-                        onPressed: onRetry,
-                        icon: const Icon(Icons.refresh_rounded),
-                        label: const Text('Retry'),
+                    );
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Theme-aware search app bar with case-sensitivity toggle, match counter,
+/// and incremental search progress bar.
+class _ReaderSearchBar extends StatelessWidget implements PreferredSizeWidget {
+  const _ReaderSearchBar({
+    required this.colorMode,
+    required this.controller,
+    required this.focusNode,
+    required this.caseSensitive,
+    required this.searching,
+    required this.progress,
+    required this.statusText,
+    required this.hasMatches,
+    required this.canNavigate,
+    required this.onClose,
+    required this.onChanged,
+    required this.onSubmitted,
+    required this.onClear,
+    required this.onToggleCaseSensitive,
+    required this.onPrevMatch,
+    required this.onNextMatch,
+  });
+
+  final _PdfColorMode colorMode;
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final bool caseSensitive;
+  final bool searching;
+  final double? progress;
+  final String statusText;
+  final bool hasMatches;
+  final bool canNavigate;
+  final VoidCallback onClose;
+  final ValueChanged<String> onChanged;
+  final ValueChanged<String> onSubmitted;
+  final VoidCallback onClear;
+  final VoidCallback onToggleCaseSensitive;
+  final VoidCallback onPrevMatch;
+  final VoidCallback onNextMatch;
+
+  @override
+  Size get preferredSize => const Size.fromHeight(60);
+
+  @override
+  Widget build(BuildContext context) {
+    final topPadding = MediaQuery.paddingOf(context).top;
+    final foreground = colorMode.foreground;
+    final showStatus = statusText.isNotEmpty &&
+        MediaQuery.sizeOf(context).width >= 350;
+
+    return Container(
+      height: preferredSize.height + topPadding,
+      padding: EdgeInsets.only(top: topPadding),
+      decoration: BoxDecoration(
+        color: colorMode.surface,
+        border: Border(bottom: BorderSide(color: colorMode.border)),
+      ),
+      child: Column(
+        children: [
+          Expanded(
+            child: Row(
+              children: [
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: 'Close search',
+                  icon: Icon(Icons.arrow_back_rounded, color: foreground),
+                  onPressed: onClose,
+                ),
+                Expanded(
+                  child: SizedBox(
+                    height: 38,
+                    child: TextField(
+                      controller: controller,
+                      focusNode: focusNode,
+                      onChanged: onChanged,
+                      onSubmitted: onSubmitted,
+                      textInputAction: TextInputAction.search,
+                      style: TextStyle(color: foreground, fontSize: 14),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        hintText: 'Search in document',
+                        hintStyle: TextStyle(
+                          color: colorMode.subtitle.withOpacity(0.75),
+                          fontSize: 14,
+                        ),
+                        prefixIcon: Icon(
+                          Icons.search_rounded,
+                          size: 18,
+                          color: colorMode.subtitle,
+                        ),
+                        prefixIconConstraints: const BoxConstraints(
+                          minWidth: 34,
+                          minHeight: 34,
+                        ),
+                        suffixIcon: controller.text.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: 'Clear',
+                                padding: EdgeInsets.zero,
+                                icon: Icon(
+                                  Icons.cancel_rounded,
+                                  size: 17,
+                                  color: colorMode.subtitle,
+                                ),
+                                onPressed: onClear,
+                              ),
+                        suffixIconConstraints: const BoxConstraints(
+                          minWidth: 32,
+                          minHeight: 32,
+                        ),
+                        filled: true,
+                        fillColor: colorMode.fieldFill,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(11),
+                          borderSide: BorderSide.none,
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 9,
+                        ),
                       ),
-                    ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Tooltip(
+                  message: 'Match case',
+                  child: InkWell(
+                    onTap: onToggleCaseSensitive,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: caseSensitive
+                            ? colorMode.accent.withOpacity(0.16)
+                            : colorMode.fieldFill,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: caseSensitive
+                              ? colorMode.accent.withOpacity(0.6)
+                              : Colors.transparent,
+                        ),
+                      ),
+                      child: Text(
+                        'Aa',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: caseSensitive
+                              ? colorMode.accent
+                              : colorMode.subtitle,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                if (showStatus)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8, right: 2),
+                    child: searching
+                        ? SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: colorMode.accent,
+                            ),
+                          )
+                        : Text(
+                            statusText,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: hasMatches
+                                  ? colorMode.foreground
+                                  : colorMode.subtitle,
+                            ),
+                          ),
+                  ),
+                IconButton(
+                  tooltip: 'Previous match',
+                  visualDensity: VisualDensity.compact,
+                  color: foreground,
+                  onPressed: canNavigate ? onPrevMatch : null,
+                  icon: const Icon(Icons.keyboard_arrow_up_rounded),
+                ),
+                IconButton(
+                  tooltip: 'Next match',
+                  visualDensity: VisualDensity.compact,
+                  color: foreground,
+                  onPressed: canNavigate ? onNextMatch : null,
+                  icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                ),
+                const SizedBox(width: 4),
+              ],
+            ),
+          ),
+          if (progress != null)
+            SizedBox(
+              height: 2,
+              child: LinearProgressIndicator(
+                value: progress!.clamp(0.0, 1.0),
+                backgroundColor: Colors.transparent,
+                valueColor: AlwaysStoppedAnimation<Color>(colorMode.accent),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Floating frosted-glass bottom dock providing one-tap access to the
+/// everyday reading controls.
+class _ReaderBottomDock extends StatelessWidget {
+  const _ReaderBottomDock({
+    required this.colorMode,
+    required this.currentPage,
+    required this.totalPages,
+    required this.zoomPercent,
+    required this.textSelectionEnabled,
+    required this.onPrevPage,
+    required this.onNextPage,
+    required this.onPageChipTap,
+    required this.onPageChipLongPress,
+    required this.onZoomOut,
+    required this.onZoomIn,
+    required this.onFitWidth,
+    required this.onToggleTextSelection,
+    required this.onStartAutoScroll,
+    required this.onOpenSettings,
+    required this.onToggleFullscreen,
+  });
+
+  final _PdfColorMode colorMode;
+  final int currentPage;
+  final int totalPages;
+  final int zoomPercent;
+  final bool textSelectionEnabled;
+  final VoidCallback? onPrevPage;
+  final VoidCallback? onNextPage;
+  final VoidCallback onPageChipTap;
+  final VoidCallback onPageChipLongPress;
+  final VoidCallback onZoomOut;
+  final VoidCallback onZoomIn;
+  final VoidCallback onFitWidth;
+  final VoidCallback onToggleTextSelection;
+  final VoidCallback onStartAutoScroll;
+  final VoidCallback onOpenSettings;
+  final VoidCallback onToggleFullscreen;
+
+  @override
+  Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final showZoomGroup = screenWidth >= 540;
+    final foreground = colorMode.foreground;
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 520),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(28),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+          child: Material(
+            color: colorMode.chromeGlass,
+            elevation: 10,
+            shadowColor: Colors.black.withOpacity(0.22),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(28),
+              side: BorderSide(color: colorMode.border),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _DockIconButton(
+                    icon: Icons.chevron_left_rounded,
+                    tooltip: 'Previous page',
+                    color: foreground,
+                    onPressed: onPrevPage,
+                  ),
+                  Tooltip(
+                    message: 'Go to page (hold for thumbnails)',
+                    child: InkWell(
+                      onTap: onPageChipTap,
+                      onLongPress: onPageChipLongPress,
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colorMode.fieldFill,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Text(
+                          totalPages > 0 ? '$currentPage / $totalPages' : '—',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: foreground,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  _DockIconButton(
+                    icon: Icons.chevron_right_rounded,
+                    tooltip: 'Next page',
+                    color: foreground,
+                    onPressed: onNextPage,
+                  ),
+                  Container(
+                    width: 1,
+                    height: 22,
+                    margin: const EdgeInsets.symmetric(horizontal: 4),
+                    color: colorMode.border,
+                  ),
+                  if (showZoomGroup) ...[
+                    _DockIconButton(
+                      icon: Icons.remove_rounded,
+                      tooltip: 'Zoom out',
+                      color: foreground,
+                      onPressed: onZoomOut,
+                    ),
+                    Tooltip(
+                      message: 'Fit width',
+                      child: InkWell(
+                        onTap: onFitWidth,
+                        borderRadius: BorderRadius.circular(10),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 6,
+                          ),
+                          child: Text(
+                            '$zoomPercent%',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: colorMode.subtitle,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    _DockIconButton(
+                      icon: Icons.add_rounded,
+                      tooltip: 'Zoom in',
+                      color: foreground,
+                      onPressed: onZoomIn,
+                    ),
+                    Container(
+                      width: 1,
+                      height: 22,
+                      margin: const EdgeInsets.symmetric(horizontal: 4),
+                      color: colorMode.border,
+                    ),
+                  ],
+                  _DockIconButton(
+                    icon: Icons.text_fields_rounded,
+                    tooltip: textSelectionEnabled
+                        ? 'Disable text selection'
+                        : 'Select text',
+                    color: foreground,
+                    accentColor: colorMode.accent,
+                    active: textSelectionEnabled,
+                    onPressed: onToggleTextSelection,
+                  ),
+                  _DockIconButton(
+                    icon: Icons.play_circle_outline_rounded,
+                    tooltip: 'Start auto-scroll',
+                    color: foreground,
+                    onPressed: onStartAutoScroll,
+                  ),
+                  _DockIconButton(
+                    icon: Icons.tune_rounded,
+                    tooltip: 'Display & reading settings',
+                    color: foreground,
+                    onPressed: onOpenSettings,
+                  ),
+                  _DockIconButton(
+                    icon: Icons.fullscreen_rounded,
+                    tooltip: 'Fullscreen (F11)',
+                    color: foreground,
+                    onPressed: onToggleFullscreen,
                   ),
                 ],
               ),
@@ -2251,54 +3431,1245 @@ class _InAppPdfViewerPageState extends State<InAppPdfViewerPage>
       ),
     );
   }
+}
 
-  void _showKeyboardShortcuts() {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Keyboard shortcuts'),
-        content: const Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _ShortcutRow(keys: '← / →', action: 'Previous / next page'),
-            _ShortcutRow(
-              keys: 'Page Up / Page Down',
-              action: 'Previous / next page',
-            ),
-            _ShortcutRow(keys: 'Home / End', action: 'First / last page'),
-            _ShortcutRow(keys: '↑ / ↓', action: 'Scroll'),
-            _ShortcutRow(keys: 'Ctrl + / Ctrl −', action: 'Zoom in / out'),
-            _ShortcutRow(
-              keys: 'Ctrl+0 / Ctrl+1',
-              action: 'Fit page / fit width',
-            ),
-            _ShortcutRow(keys: 'Ctrl+2', action: 'Actual size'),
-            _ShortcutRow(keys: 'Ctrl+F', action: 'Search in document'),
-            _ShortcutRow(keys: 'F11', action: 'Toggle fullscreen'),
-            _ShortcutRow(
-              keys: 'Esc',
-              action: 'Close search / exit fullscreen',
-            ),
-          ],
+class _DockIconButton extends StatelessWidget {
+  const _DockIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.color,
+    this.accentColor,
+    this.active = false,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final Color color;
+  final Color? accentColor;
+  final bool active;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onPressed != null;
+    final effectiveAccent = accentColor ?? color;
+    final iconColor = !enabled
+        ? color.withOpacity(0.28)
+        : active
+            ? effectiveAccent
+            : color;
+
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          width: 36,
+          height: 36,
+          decoration: active
+              ? BoxDecoration(
+                  color: effectiveAccent.withOpacity(0.16),
+                  shape: BoxShape.circle,
+                )
+              : null,
+          alignment: Alignment.center,
+          child: Icon(icon, size: 20, color: iconColor),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Close'),
-          ),
-        ],
       ),
     );
   }
 }
 
-/// Applies [colorFilter] to [child] only when the filter is non-null.
-///
-/// This wrapper intentionally stays in the widget tree for every colour mode.
-/// Switching between normal, night and sepia then only updates a render
-/// property; the [PdfViewer] state (and its controller attachment) is kept
-/// alive. Recreating the viewer would detach the shared controller and make
-/// the page scrubber disappear.
+class _BannerActionChip extends StatelessWidget {
+  const _BannerActionChip({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+        decoration: BoxDecoration(
+          color: color.withOpacity(0.14),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: color),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NavigatorSelection {
+  const _NavigatorSelection.page(this.page) : dest = null;
+  const _NavigatorSelection.dest(this.dest) : page = null;
+
+  final int? page;
+  final PdfDest? dest;
+}
+
+/// Three-tab document navigator: Page Thumbnails, PDF Outline/TOC, and Bookmarks.
+class _DocumentNavigatorSheet extends StatefulWidget {
+  const _DocumentNavigatorSheet({
+    required this.initialTab,
+    required this.totalPages,
+    required this.currentPage,
+    required this.colorMode,
+    required this.colorFilter,
+    required this.documentRef,
+    required this.outlineFuture,
+    required this.bookmarkedPages,
+    required this.onToggleBookmark,
+    required this.onClearBookmarks,
+  });
+
+  final int initialTab;
+  final int totalPages;
+  final int currentPage;
+  final _PdfColorMode colorMode;
+  final ColorFilter? colorFilter;
+  final PdfDocumentRef documentRef;
+  final Future<List<PdfOutlineNode>> outlineFuture;
+  final Set<int> bookmarkedPages;
+  final Future<void> Function(int page) onToggleBookmark;
+  final Future<void> Function() onClearBookmarks;
+
+  @override
+  State<_DocumentNavigatorSheet> createState() =>
+      _DocumentNavigatorSheetState();
+}
+
+class _DocumentNavigatorSheetState extends State<_DocumentNavigatorSheet>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(
+      length: 3,
+      vsync: this,
+      initialIndex: widget.initialTab.clamp(0, 2),
+    );
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorMode = widget.colorMode;
+    final foreground = colorMode.foreground;
+    final sheetHeight = MediaQuery.sizeOf(context).height * 0.78;
+
+    return Container(
+      height: sheetHeight,
+      decoration: BoxDecoration(
+        color: colorMode.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        border: Border(top: BorderSide(color: colorMode.border)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            Container(
+              width: 38,
+              height: 4,
+              margin: const EdgeInsets.only(top: 10, bottom: 8),
+              decoration: BoxDecoration(
+                color: foreground.withOpacity(0.18),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 2, 12, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      height: 40,
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: colorMode.fieldFill,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: TabBar(
+                        controller: _tabController,
+                        dividerColor: Colors.transparent,
+                        indicatorSize: TabBarIndicatorSize.tab,
+                        indicator: BoxDecoration(
+                          color: colorMode.surface,
+                          borderRadius: BorderRadius.circular(11),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.08),
+                              blurRadius: 6,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        labelColor: foreground,
+                        unselectedLabelColor: colorMode.subtitle,
+                        labelStyle: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        unselectedLabelStyle: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        tabs: [
+                          const Tab(text: 'Pages'),
+                          const Tab(text: 'Contents'),
+                          Tab(text: 'Saved (${widget.bookmarkedPages.length})'),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    tooltip: 'Close',
+                    icon: Icon(Icons.close_rounded, color: foreground),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: PdfDocumentViewBuilder(
+                documentRef: widget.documentRef,
+                builder: (context, document) {
+                  return TabBarView(
+                    controller: _tabController,
+                    children: [
+                      _PagesGridTab(
+                        document: document,
+                        totalPages: widget.totalPages,
+                        currentPage: widget.currentPage,
+                        colorMode: colorMode,
+                        colorFilter: widget.colorFilter,
+                        bookmarkedPages: widget.bookmarkedPages,
+                        onSelectPage: (page) => Navigator.of(context)
+                            .pop(_NavigatorSelection.page(page)),
+                        onToggleBookmark: (page) async {
+                          await widget.onToggleBookmark(page);
+                          if (mounted) setState(() {});
+                        },
+                      ),
+                      _OutlineTab(
+                        outlineFuture: widget.outlineFuture,
+                        colorMode: colorMode,
+                        onSelectDest: (dest) => Navigator.of(context)
+                            .pop(_NavigatorSelection.dest(dest)),
+                        onSwitchToPages: () => _tabController.animateTo(0),
+                      ),
+                      _BookmarksTab(
+                        document: document,
+                        currentPage: widget.currentPage,
+                        colorMode: colorMode,
+                        colorFilter: widget.colorFilter,
+                        bookmarkedPages: widget.bookmarkedPages,
+                        onSelectPage: (page) => Navigator.of(context)
+                            .pop(_NavigatorSelection.page(page)),
+                        onToggleBookmark: (page) async {
+                          await widget.onToggleBookmark(page);
+                          if (mounted) setState(() {});
+                        },
+                        onClearAll: () async {
+                          await widget.onClearBookmarks();
+                          if (mounted) setState(() {});
+                        },
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PagesGridTab extends StatefulWidget {
+  const _PagesGridTab({
+    required this.document,
+    required this.totalPages,
+    required this.currentPage,
+    required this.colorMode,
+    required this.colorFilter,
+    required this.bookmarkedPages,
+    required this.onSelectPage,
+    required this.onToggleBookmark,
+  });
+
+  final PdfDocument? document;
+  final int totalPages;
+  final int currentPage;
+  final _PdfColorMode colorMode;
+  final ColorFilter? colorFilter;
+  final Set<int> bookmarkedPages;
+  final ValueChanged<int> onSelectPage;
+  final ValueChanged<int> onToggleBookmark;
+
+  @override
+  State<_PagesGridTab> createState() => _PagesGridTabState();
+}
+
+class _PagesGridTabState extends State<_PagesGridTab> {
+  ScrollController? _scrollController;
+  bool _scrolledInitial = false;
+
+  @override
+  void dispose() {
+    _scrollController?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final columns = width >= 720
+        ? 5
+        : width >= 500
+            ? 4
+            : 3;
+
+    if (!_scrolledInitial) {
+      _scrolledInitial = true;
+      const horizontalPad = 32.0;
+      const spacing = 12.0;
+      const mainSpacing = 14.0;
+      const aspect = 0.68;
+      final itemWidth =
+          (width - horizontalPad - (columns - 1) * spacing) / columns;
+      final rowHeight = (itemWidth / aspect) + mainSpacing;
+      final row = (widget.currentPage - 1) ~/ columns;
+      final initialOffset = math.max(0.0, (row - 1) * rowHeight);
+      _scrollController = ScrollController(initialScrollOffset: initialOffset);
+    }
+
+    final colorMode = widget.colorMode;
+
+    return GridView.builder(
+      controller: _scrollController,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: columns,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 14,
+        childAspectRatio: 0.68,
+      ),
+      itemCount: widget.totalPages,
+      itemBuilder: (context, index) {
+        final page = index + 1;
+        final isCurrent = page == widget.currentPage;
+        final isBookmarked = widget.bookmarkedPages.contains(page);
+
+        return InkWell(
+          onTap: () => widget.onSelectPage(page),
+          onLongPress: () => widget.onToggleBookmark(page),
+          borderRadius: BorderRadius.circular(12),
+          child: Column(
+            children: [
+              Expanded(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: colorMode.fieldFill,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isCurrent ? colorMode.accent : colorMode.border,
+                      width: isCurrent ? 2.4 : 1,
+                    ),
+                    boxShadow: isCurrent
+                        ? [
+                            BoxShadow(
+                              color: colorMode.accent.withOpacity(0.24),
+                              blurRadius: 10,
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (widget.document != null)
+                          Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: _OptionalColorFiltered(
+                              colorFilter: widget.colorFilter,
+                              child: PdfPageView(
+                                document: widget.document,
+                                pageNumber: page,
+                                maximumDpi: 120,
+                              ),
+                            ),
+                          )
+                        else
+                          Center(
+                            child: Icon(
+                              Icons.description_outlined,
+                              color: colorMode.subtitle,
+                            ),
+                          ),
+                        if (isBookmarked)
+                          Positioned(
+                            top: 4,
+                            right: 4,
+                            child: Container(
+                              padding: const EdgeInsets.all(3),
+                              decoration: BoxDecoration(
+                                color: colorMode.accent,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Icon(
+                                Icons.bookmark_rounded,
+                                size: 12,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: isCurrent
+                    ? BoxDecoration(
+                        color: colorMode.accent,
+                        borderRadius: BorderRadius.circular(8),
+                      )
+                    : null,
+                child: Text(
+                  '$page',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w600,
+                    color: isCurrent ? Colors.white : colorMode.foreground,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _OutlineTab extends StatelessWidget {
+  const _OutlineTab({
+    required this.outlineFuture,
+    required this.colorMode,
+    required this.onSelectDest,
+    required this.onSwitchToPages,
+  });
+
+  final Future<List<PdfOutlineNode>> outlineFuture;
+  final _PdfColorMode colorMode;
+  final ValueChanged<PdfDest> onSelectDest;
+  final VoidCallback onSwitchToPages;
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<PdfOutlineNode>>(
+      future: outlineFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return Center(
+            child: CircularProgressIndicator(color: colorMode.accent),
+          );
+        }
+        final nodes = snapshot.data ?? const <PdfOutlineNode>[];
+        if (nodes.isEmpty) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: colorMode.fieldFill,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.toc_rounded,
+                      size: 36,
+                      color: colorMode.subtitle,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'No table of contents',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: colorMode.foreground,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'This PDF does not include an embedded outline. Browse visual page thumbnails instead.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: colorMode.subtitle,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.tonalIcon(
+                    onPressed: onSwitchToPages,
+                    icon: const Icon(Icons.grid_view_rounded, size: 18),
+                    label: const Text('Browse pages'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        final flat = <_FlatOutlineEntry>[];
+        void flatten(List<PdfOutlineNode> items, int depth) {
+          for (final item in items) {
+            flat.add(_FlatOutlineEntry(item, depth));
+            if (item.children.isNotEmpty) {
+              flatten(item.children, depth + 1);
+            }
+          }
+        }
+
+        flatten(nodes, 0);
+
+        return ListView.separated(
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 20),
+          itemCount: flat.length,
+          separatorBuilder: (_, __) => Divider(
+            height: 1,
+            color: colorMode.border,
+          ),
+          itemBuilder: (context, index) {
+            final entry = flat[index];
+            final dest = entry.node.dest;
+            final pageLabel = dest != null ? 'p. ${dest.pageNumber}' : null;
+
+            return ListTile(
+              dense: entry.depth > 0,
+              enabled: dest != null,
+              contentPadding: EdgeInsets.only(
+                left: 12.0 + math.min(entry.depth, 4) * 16.0,
+                right: 12,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+              title: Text(
+                entry.node.title.trim().isEmpty
+                    ? 'Untitled section'
+                    : entry.node.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: entry.depth == 0 ? 14 : 13,
+                  fontWeight:
+                      entry.depth == 0 ? FontWeight.w600 : FontWeight.w400,
+                  color: dest != null
+                      ? colorMode.foreground
+                      : colorMode.subtitle,
+                ),
+              ),
+              trailing: pageLabel != null
+                  ? Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colorMode.fieldFill,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        pageLabel,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: colorMode.subtitle,
+                        ),
+                      ),
+                    )
+                  : null,
+              onTap: dest != null ? () => onSelectDest(dest) : null,
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _FlatOutlineEntry {
+  const _FlatOutlineEntry(this.node, this.depth);
+  final PdfOutlineNode node;
+  final int depth;
+}
+
+class _BookmarksTab extends StatelessWidget {
+  const _BookmarksTab({
+    required this.document,
+    required this.currentPage,
+    required this.colorMode,
+    required this.colorFilter,
+    required this.bookmarkedPages,
+    required this.onSelectPage,
+    required this.onToggleBookmark,
+    required this.onClearAll,
+  });
+
+  final PdfDocument? document;
+  final int currentPage;
+  final _PdfColorMode colorMode;
+  final ColorFilter? colorFilter;
+  final Set<int> bookmarkedPages;
+  final ValueChanged<int> onSelectPage;
+  final Future<void> Function(int page) onToggleBookmark;
+  final Future<void> Function() onClearAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = bookmarkedPages.toList()..sort();
+    final currentBookmarked = bookmarkedPages.contains(currentPage);
+
+    if (pages.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: colorMode.fieldFill,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.bookmarks_outlined,
+                  size: 36,
+                  color: colorMode.subtitle,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'No bookmarks yet',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: colorMode.foreground,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Save important pages for quick revision later.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: colorMode.subtitle,
+                ),
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: colorMode.accent,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () => onToggleBookmark(currentPage),
+                icon: const Icon(Icons.bookmark_add_rounded, size: 18),
+                label: Text('Bookmark page $currentPage'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 12, 4),
+          child: Row(
+            children: [
+              if (!currentBookmarked)
+                TextButton.icon(
+                  onPressed: () => onToggleBookmark(currentPage),
+                  icon: Icon(
+                    Icons.bookmark_add_outlined,
+                    size: 18,
+                    color: colorMode.accent,
+                  ),
+                  label: Text(
+                    'Add page $currentPage',
+                    style: TextStyle(color: colorMode.accent),
+                  ),
+                ),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: onClearAll,
+                icon: Icon(
+                  Icons.delete_sweep_outlined,
+                  size: 18,
+                  color: Colors.red.shade400,
+                ),
+                label: Text(
+                  'Clear all',
+                  style: TextStyle(color: Colors.red.shade400),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 20),
+            itemCount: pages.length,
+            itemBuilder: (context, index) {
+              final page = pages[index];
+              final isCurrent = page == currentPage;
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                decoration: BoxDecoration(
+                  color: isCurrent
+                      ? colorMode.accent.withOpacity(0.10)
+                      : colorMode.fieldFill,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: isCurrent
+                        ? colorMode.accent.withOpacity(0.55)
+                        : colorMode.border,
+                  ),
+                ),
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  leading: SizedBox(
+                    width: 40,
+                    height: 54,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: document != null
+                          ? _OptionalColorFiltered(
+                              colorFilter: colorFilter,
+                              child: PdfPageView(
+                                document: document,
+                                pageNumber: page,
+                                maximumDpi: 96,
+                              ),
+                            )
+                          : Container(
+                              color: colorMode.surface,
+                              child: Icon(
+                                Icons.bookmark_rounded,
+                                color: colorMode.accent,
+                              ),
+                            ),
+                    ),
+                  ),
+                  title: Text(
+                    'Page $page',
+                    style: TextStyle(
+                      color: colorMode.foreground,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  subtitle: isCurrent
+                      ? Text(
+                          'Currently viewing',
+                          style: TextStyle(
+                            color: colorMode.accent,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        )
+                      : null,
+                  trailing: IconButton(
+                    tooltip: 'Remove bookmark',
+                    icon: Icon(
+                      Icons.delete_outline_rounded,
+                      color: Colors.red.shade400,
+                    ),
+                    onPressed: () => onToggleBookmark(page),
+                  ),
+                  onTap: () => onSelectPage(page),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Interactive reading & display settings modal sheet.
+class _ReaderSettingsSheet extends StatelessWidget {
+  const _ReaderSettingsSheet({
+    required this.colorMode,
+    required this.readingDirection,
+    required this.zoomPercent,
+    required this.autoScrollEnabled,
+    required this.autoScrollSpeedLabel,
+    required this.autoScrollSpeedIndex,
+    required this.speedLabels,
+    required this.ready,
+    required this.onColorModeSelected,
+    required this.onDirectionSelected,
+    required this.onZoomIn,
+    required this.onZoomOut,
+    required this.onFitWidth,
+    required this.onFitPage,
+    required this.onActualSize,
+    required this.onStartAutoScroll,
+    required this.onSpeedIndexSelected,
+  });
+
+  final _PdfColorMode colorMode;
+  final _PdfReadingDirection readingDirection;
+  final int zoomPercent;
+  final bool autoScrollEnabled;
+  final String autoScrollSpeedLabel;
+  final int autoScrollSpeedIndex;
+  final List<String> speedLabels;
+  final bool ready;
+  final ValueChanged<_PdfColorMode> onColorModeSelected;
+  final ValueChanged<_PdfReadingDirection> onDirectionSelected;
+  final VoidCallback onZoomIn;
+  final VoidCallback onZoomOut;
+  final VoidCallback onFitWidth;
+  final VoidCallback onFitPage;
+  final VoidCallback onActualSize;
+  final VoidCallback onStartAutoScroll;
+  final ValueChanged<int> onSpeedIndexSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = colorMode.foreground;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: colorMode.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        border: Border(top: BorderSide(color: colorMode.border)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: foreground.withOpacity(0.18),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              Row(
+                children: [
+                  Icon(Icons.tune_rounded, color: colorMode.accent),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Display & reading settings',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: foreground,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    icon: Icon(Icons.close_rounded, color: foreground),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              _SheetSectionLabel('Paper theme', colorMode: colorMode),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  for (var i = 0; i < _PdfColorMode.values.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 10),
+                    Expanded(
+                      child: _ThemePreviewCard(
+                        mode: _PdfColorMode.values[i],
+                        selected: _PdfColorMode.values[i] == colorMode,
+                        accent: colorMode.accent,
+                        onTap: () =>
+                            onColorModeSelected(_PdfColorMode.values[i]),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 18),
+              _SheetSectionLabel('Scroll layout', colorMode: colorMode),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  for (var i = 0;
+                      i < _PdfReadingDirection.values.length;
+                      i++) ...[
+                    if (i > 0) const SizedBox(width: 10),
+                    Expanded(
+                      child: _OptionPillButton(
+                        icon: _PdfReadingDirection.values[i].icon,
+                        label: '${_PdfReadingDirection.values[i].label} scroll',
+                        selected:
+                            _PdfReadingDirection.values[i] == readingDirection,
+                        colorMode: colorMode,
+                        onTap: () => onDirectionSelected(
+                          _PdfReadingDirection.values[i],
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 18),
+              _SheetSectionLabel('Zoom & fit', colorMode: colorMode),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: colorMode.fieldFill,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Zoom out',
+                      onPressed: ready ? onZoomOut : null,
+                      icon: Icon(Icons.remove_rounded, color: foreground),
+                    ),
+                    Expanded(
+                      child: Text(
+                        '$zoomPercent%',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: foreground,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Zoom in',
+                      onPressed: ready ? onZoomIn : null,
+                      icon: Icon(Icons.add_rounded, color: foreground),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: _OptionPillButton(
+                      icon: Icons.width_full_rounded,
+                      label: 'Fit width',
+                      selected: false,
+                      colorMode: colorMode,
+                      onTap: ready ? onFitWidth : null,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _OptionPillButton(
+                      icon: Icons.fit_screen_rounded,
+                      label: 'Fit page',
+                      selected: false,
+                      colorMode: colorMode,
+                      onTap: ready ? onFitPage : null,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _OptionPillButton(
+                      icon: Icons.crop_free_rounded,
+                      label: '100%',
+                      selected: false,
+                      colorMode: colorMode,
+                      onTap: ready ? onActualSize : null,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              _SheetSectionLabel('Auto-scroll speed', colorMode: colorMode),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  for (var i = 0; i < speedLabels.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 6),
+                    Expanded(
+                      child: InkWell(
+                        onTap: () => onSpeedIndexSelected(i),
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          decoration: BoxDecoration(
+                            color: i == autoScrollSpeedIndex
+                                ? colorMode.accent.withOpacity(0.16)
+                                : colorMode.fieldFill,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: i == autoScrollSpeedIndex
+                                  ? colorMode.accent
+                                  : Colors.transparent,
+                              width: 1.5,
+                            ),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            speedLabels[i],
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: i == autoScrollSpeedIndex
+                                  ? colorMode.accent
+                                  : foreground,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF10B981),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  onPressed: ready ? onStartAutoScroll : null,
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: Text('Start auto-scroll ($autoScrollSpeedLabel)'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SheetSectionLabel extends StatelessWidget {
+  const _SheetSectionLabel(this.text, {required this.colorMode});
+
+  final String text;
+  final _PdfColorMode colorMode;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text.toUpperCase(),
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 1.0,
+        color: colorMode.subtitle,
+      ),
+    );
+  }
+}
+
+class _ThemePreviewCard extends StatelessWidget {
+  const _ThemePreviewCard({
+    required this.mode,
+    required this.selected,
+    required this.accent,
+    required this.onTap,
+  });
+
+  final _PdfColorMode mode;
+  final bool selected;
+  final Color accent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+        decoration: BoxDecoration(
+          color: mode.paperPreview,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: selected ? accent : mode.border,
+            width: selected ? 2.2 : 1,
+          ),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: accent.withOpacity(0.22),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ]
+              : null,
+        ),
+        child: Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Icon(mode.icon, size: 16, color: mode.inkPreview),
+                if (selected)
+                  Icon(Icons.check_circle_rounded, size: 16, color: accent),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Aa',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: mode.inkPreview,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              mode.label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: mode.inkPreview,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OptionPillButton extends StatelessWidget {
+  const _OptionPillButton({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.colorMode,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final _PdfColorMode colorMode;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = selected ? colorMode.accent : colorMode.foreground;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+        decoration: BoxDecoration(
+          color: selected
+              ? colorMode.accent.withOpacity(0.14)
+              : colorMode.fieldFill,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: selected ? colorMode.accent : Colors.transparent,
+            width: 1.5,
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 17, color: fg),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: fg,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Applies [colorFilter] to [child] only when non-null without rebuilding or
+/// detaching the underlying [PdfViewer] controller.
 class _OptionalColorFiltered extends SingleChildRenderObjectWidget {
   const _OptionalColorFiltered({
     required this.colorFilter,
@@ -2353,22 +4724,21 @@ class _RenderOptionalColorFiltered extends RenderProxyBox {
   }
 }
 
-/// A slim, draggable page scrubber pinned to the right edge of the viewer.
-///
-/// The thumb shows the current page number and total page count. Dragging it
-/// scrolls the document continuously; tapping or dragging the rail jumps
-/// straight to that position.
+/// Slim draggable page scrubber pinned to the right edge with a live page
+/// preview bubble while dragging.
 class _PageScrollBar extends StatefulWidget {
   const _PageScrollBar({
     required this.controller,
     required this.colorMode,
+    required this.readingDirection,
+    required this.bottomDockVisible,
     this.onUserInteraction,
   });
 
   final PdfViewerController controller;
   final _PdfColorMode colorMode;
-
-  /// Called when the reader touches the scrubber, so auto-scroll can stop.
+  final _PdfReadingDirection readingDirection;
+  final bool bottomDockVisible;
   final VoidCallback? onUserInteraction;
 
   @override
@@ -2377,9 +4747,9 @@ class _PageScrollBar extends StatefulWidget {
 
 class _PageScrollBarState extends State<_PageScrollBar> {
   static const double _barWidth = 36;
-  static const double _thumbHeight = 58;
-  static const double _edgeInset = 4;
-  static const double _verticalInset = 10;
+  static const double _thumbHeight = 56;
+  static const double _edgeInset = 6;
+  static const double _verticalInset = 12;
 
   bool _dragging = false;
   double? _dragThumbTop;
@@ -2397,11 +4767,16 @@ class _PageScrollBarState extends State<_PageScrollBar> {
 
         final documentSize = controller.documentSize;
         final viewRect = controller.visibleRect;
-        final maxTop = documentSize.height - viewRect.height;
+        final isHorizontal =
+            widget.readingDirection == _PdfReadingDirection.horizontal;
+        final maxExtent = isHorizontal
+            ? documentSize.width - viewRect.width
+            : documentSize.height - viewRect.height;
         final total = controller.pageCount;
-        if (maxTop <= 1 || total < 2) return const SizedBox.shrink();
+        if (maxExtent <= 1 || total < 2) return const SizedBox.shrink();
 
-        final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+        final bottomInset = MediaQuery.viewPaddingOf(context).bottom +
+            (widget.bottomDockVisible ? 64 : 0);
 
         return Positioned(
           top: _verticalInset,
@@ -2412,8 +4787,9 @@ class _PageScrollBarState extends State<_PageScrollBar> {
             builder: (context, constraints) {
               final trackHeight = constraints.maxHeight;
               final travel = math.max(0.0, trackHeight - _thumbHeight);
+              final currentOffset = isHorizontal ? viewRect.left : viewRect.top;
               final naturalTop =
-                  (viewRect.top / maxTop).clamp(0.0, 1.0) * travel;
+                  (currentOffset / maxExtent).clamp(0.0, 1.0) * travel;
               final thumbTop = (_dragThumbTop ?? naturalTop).clamp(0.0, travel);
               final page = (controller.pageNumber ?? 1).clamp(1, total);
 
@@ -2447,9 +4823,7 @@ class _PageScrollBarState extends State<_PageScrollBar> {
                       _dragThumbTop = startTop;
                     });
                     if (!onThumb) {
-                      _applyFraction(
-                        travel <= 0 ? 0 : startTop / travel,
-                      );
+                      _applyFraction(travel <= 0 ? 0 : startTop / travel);
                     }
                   },
                   onVerticalDragUpdate: (details) {
@@ -2478,13 +4852,45 @@ class _PageScrollBarState extends State<_PageScrollBar> {
                           ),
                         ),
                       ),
+                      if (_dragging)
+                        Positioned(
+                          top: thumbTop + (_thumbHeight - 38) / 2,
+                          right: _barWidth + 10,
+                          child: Container(
+                            height: 38,
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            decoration: BoxDecoration(
+                              color: widget.colorMode.chromeGlass,
+                              borderRadius: BorderRadius.circular(19),
+                              border: Border.all(
+                                color: widget.colorMode.border,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withOpacity(0.18),
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              'Page $page of $total',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: widget.colorMode.foreground,
+                              ),
+                            ),
+                          ),
+                        ),
                       Positioned(
                         top: thumbTop,
                         left: 0,
                         right: 0,
                         height: _thumbHeight,
                         child: AnimatedScale(
-                          scale: _dragging ? 1.06 : 1.0,
+                          scale: _dragging ? 1.07 : 1.0,
                           duration: const Duration(milliseconds: 150),
                           curve: Curves.easeOut,
                           child: _buildThumb(page, total),
@@ -2502,17 +4908,8 @@ class _PageScrollBarState extends State<_PageScrollBar> {
   }
 
   Widget _buildThumb(int page, int total) {
-    final primary = Theme.of(context).colorScheme.primary;
-    final gradientStart = switch (widget.colorMode) {
-      _PdfColorMode.normal => primary,
-      _PdfColorMode.night => const Color(0xFF5B8DEF),
-      _PdfColorMode.sepia => const Color(0xFFB07A3F),
-    };
-    final gradientEnd = switch (widget.colorMode) {
-      _PdfColorMode.normal => Color.lerp(primary, Colors.black, 0.35)!,
-      _PdfColorMode.night => const Color(0xFF2D5BD1),
-      _PdfColorMode.sepia => const Color(0xFF7A4F24),
-    };
+    final accent = widget.colorMode.accent;
+    final gradientEnd = Color.lerp(accent, Colors.black, 0.30)!;
     final pageFontSize = page >= 1000
         ? 10.5
         : page >= 100
@@ -2524,7 +4921,7 @@ class _PageScrollBarState extends State<_PageScrollBar> {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [gradientStart, gradientEnd],
+          colors: [accent, gradientEnd],
         ),
         borderRadius: BorderRadius.circular(_barWidth / 2),
         border: Border.all(
@@ -2533,14 +4930,14 @@ class _PageScrollBarState extends State<_PageScrollBar> {
         ),
         boxShadow: [
           BoxShadow(
-            color: gradientStart.withOpacity(_dragging ? 0.5 : 0.3),
+            color: accent.withOpacity(_dragging ? 0.48 : 0.28),
             blurRadius: _dragging ? 18 : 10,
           ),
           BoxShadow(
             color: Colors.black.withOpacity(
-              widget.colorMode.isDark ? 0.55 : 0.28,
+              widget.colorMode.isDark ? 0.55 : 0.24,
             ),
-            blurRadius: _dragging ? 13 : 7,
+            blurRadius: _dragging ? 12 : 6,
             offset: const Offset(0, 3),
           ),
         ],
@@ -2564,7 +4961,7 @@ class _PageScrollBarState extends State<_PageScrollBar> {
             '/$total',
             maxLines: 1,
             style: TextStyle(
-              color: Colors.white.withOpacity(0.78),
+              color: Colors.white.withOpacity(0.82),
               fontSize: 8,
               fontWeight: FontWeight.w600,
               height: 1.0,
@@ -2589,12 +4986,23 @@ class _PageScrollBarState extends State<_PageScrollBar> {
 
     final viewRect = controller.visibleRect;
     final documentSize = controller.documentSize;
-    final maxTop = documentSize.height - viewRect.height;
-    if (maxTop <= 0) return;
+    final isHorizontal =
+        widget.readingDirection == _PdfReadingDirection.horizontal;
+    final clamped = fraction.clamp(0.0, 1.0);
 
-    final targetTop = fraction.clamp(0.0, 1.0) * maxTop;
-    final targetCenter =
-        Offset(viewRect.center.dx, targetTop + viewRect.height / 2);
+    final Offset targetCenter;
+    if (isHorizontal) {
+      final maxLeft = documentSize.width - viewRect.width;
+      if (maxLeft <= 0) return;
+      final targetLeft = clamped * maxLeft;
+      targetCenter = Offset(targetLeft + viewRect.width / 2, viewRect.center.dy);
+    } else {
+      final maxTop = documentSize.height - viewRect.height;
+      if (maxTop <= 0) return;
+      final targetTop = clamped * maxTop;
+      targetCenter = Offset(viewRect.center.dx, targetTop + viewRect.height / 2);
+    }
+
     final matrix =
         controller.calcMatrixFor(targetCenter, zoom: controller.currentZoom);
 
@@ -2603,14 +5011,18 @@ class _PageScrollBarState extends State<_PageScrollBar> {
     } else {
       controller.goTo(matrix, duration: duration);
     }
-    _maybeHaptic(targetCenter.dy);
+    _maybeHaptic(targetCenter);
   }
 
-  void _maybeHaptic(double documentY) {
+  void _maybeHaptic(Offset targetCenter) {
     final layouts = widget.controller.layout.pageLayouts;
+    final isHorizontal =
+        widget.readingDirection == _PdfReadingDirection.horizontal;
     var page = layouts.length;
     for (var i = 0; i < layouts.length; i++) {
-      if (documentY < layouts[i].bottom) {
+      final bound = isHorizontal ? layouts[i].right : layouts[i].bottom;
+      final coord = isHorizontal ? targetCenter.dx : targetCenter.dy;
+      if (coord < bound) {
         page = i + 1;
         break;
       }
@@ -2629,7 +5041,7 @@ class _PageScrollBarState extends State<_PageScrollBar> {
   }
 }
 
-/// Floating control shown while an auto-scroll session is active.
+/// Floating control pill shown while an auto-scroll session is active.
 class _AutoScrollPill extends StatelessWidget {
   const _AutoScrollPill({
     required this.speedLabel,
@@ -2637,6 +5049,7 @@ class _AutoScrollPill extends StatelessWidget {
     required this.paused,
     required this.onTogglePause,
     required this.onSpeed,
+    required this.onStop,
   });
 
   final String speedLabel;
@@ -2644,6 +5057,7 @@ class _AutoScrollPill extends StatelessWidget {
   final bool paused;
   final VoidCallback onTogglePause;
   final VoidCallback onSpeed;
+  final VoidCallback onStop;
 
   @override
   Widget build(BuildContext context) {
@@ -2651,8 +5065,6 @@ class _AutoScrollPill extends StatelessWidget {
     const greenDark = Color(0xFF059669);
     final foreground = colorMode.foreground;
     final subtitle = colorMode.subtitle;
-    final surface = colorMode.surface;
-    final border = colorMode.border;
     final buttonColors = paused
         ? const [Color(0xFFF59E0B), Color(0xFFD97706)]
         : const [green, greenDark];
@@ -2662,13 +5074,13 @@ class _AutoScrollPill extends StatelessWidget {
       child: Material(
         elevation: 12,
         shadowColor: Colors.black.withOpacity(0.28),
-        color: surface,
+        color: colorMode.chromeGlass,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(30),
-          side: BorderSide(color: border),
+          side: BorderSide(color: colorMode.border),
         ),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(5, 5, 9, 5),
+          padding: const EdgeInsets.fromLTRB(5, 5, 6, 5),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -2733,52 +5145,58 @@ class _AutoScrollPill extends StatelessWidget {
                     ],
                   ),
                   Text(
-                    paused ? 'Paused' : 'Running',
-                    style: TextStyle(fontSize: 9.5, color: subtitle),
+                    paused ? 'Paused' : 'Scrolling',
+                    style: TextStyle(fontSize: 10, color: subtitle),
                   ),
                 ],
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Tooltip(
                 message: 'Change auto-scroll speed',
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    onTap: onSpeed,
-                    borderRadius: BorderRadius.circular(16),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: green.withOpacity(
-                          colorMode.isDark ? 0.18 : 0.12,
+                child: InkWell(
+                  onTap: onSpeed,
+                  borderRadius: BorderRadius.circular(16),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: green.withOpacity(colorMode.isDark ? 0.18 : 0.12),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.speed_rounded,
+                          size: 14,
+                          color: green,
                         ),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.speed_rounded,
-                            size: 14,
+                        const SizedBox(width: 4),
+                        Text(
+                          speedLabel,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
                             color: green,
                           ),
-                          const SizedBox(width: 4),
-                          Text(
-                            speedLabel,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: green,
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
+              ),
+              const SizedBox(width: 4),
+              IconButton(
+                tooltip: 'Stop auto-scroll',
+                visualDensity: VisualDensity.compact,
+                icon: Icon(
+                  Icons.close_rounded,
+                  size: 18,
+                  color: colorMode.subtitle,
+                ),
+                onPressed: onStop,
               ),
             ],
           ),
@@ -2788,7 +5206,7 @@ class _AutoScrollPill extends StatelessWidget {
   }
 }
 
-/// Floating control that brings the reader back out of fullscreen.
+/// Floating button that brings the reader back out of fullscreen.
 class _FullscreenExitButton extends StatelessWidget {
   const _FullscreenExitButton({
     required this.colorMode,
@@ -2800,9 +5218,6 @@ class _FullscreenExitButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final surface = colorMode.surface;
-    final foreground = colorMode.foreground;
-
     return Semantics(
       button: true,
       label: 'Exit fullscreen',
@@ -2811,7 +5226,7 @@ class _FullscreenExitButton extends StatelessWidget {
         child: Material(
           elevation: 6,
           shadowColor: Colors.black.withOpacity(0.28),
-          color: surface,
+          color: colorMode.chromeGlass,
           shape: CircleBorder(
             side: BorderSide(color: colorMode.border),
           ),
@@ -2819,12 +5234,12 @@ class _FullscreenExitButton extends StatelessWidget {
             customBorder: const CircleBorder(),
             onTap: onPressed,
             child: SizedBox(
-              width: 40,
-              height: 40,
+              width: 42,
+              height: 42,
               child: Icon(
                 Icons.fullscreen_exit_rounded,
                 size: 22,
-                color: foreground,
+                color: colorMode.foreground,
               ),
             ),
           ),
@@ -2835,258 +5250,39 @@ class _FullscreenExitButton extends StatelessWidget {
 }
 
 class _ViewerLoadingBanner extends StatelessWidget {
-  const _ViewerLoadingBanner();
+  const _ViewerLoadingBanner({required this.colorMode});
+
+  final _PdfColorMode colorMode;
 
   @override
   Widget build(BuildContext context) {
-    return const LoadingWidget(
-      loadingText: 'Preparing document...',
-    );
-  }
-}
-
-class _MenuActionItem {
-  final IconData icon;
-  final String label;
-  final String value;
-  final bool enabled;
-  final bool active;
-  final String? tooltip;
-
-  const _MenuActionItem({
-    required this.icon,
-    required this.label,
-    required this.value,
-    this.enabled = true,
-    this.active = false,
-    this.tooltip,
-  });
-}
-
-// Displays 3 or 4 equal-width action cells in a single PopupMenuItem row.
-class _MultiMenuRow extends StatelessWidget {
-  const _MultiMenuRow({
-    required this.items,
-    required this.iconColor,
-  });
-
-  final List<_MenuActionItem> items;
-  final Color iconColor;
-
-  Widget _buildCell(BuildContext context, _MenuActionItem item) {
-    final effectiveColor = item.enabled ? iconColor : Colors.grey.shade400;
-    final labelColor = item.enabled
-        ? Theme.of(context).colorScheme.onSurface
-        : Colors.grey.shade400;
-    final active = item.enabled && item.active;
-
-    Widget content = InkWell(
-      onTap: item.enabled ? () => Navigator.pop(context, item.value) : null,
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 2),
-        child: Column(
+    return Center(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        decoration: BoxDecoration(
+          color: colorMode.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: colorMode.border),
+        ),
+        child: Row(
           mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Container(
-                  width: 28,
-                  height: 28,
-                  decoration: BoxDecoration(
-                    color: effectiveColor.withOpacity(active ? 0.20 : 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                    border: active
-                        ? Border.all(
-                            color: effectiveColor.withOpacity(0.55),
-                            width: 1.2,
-                          )
-                        : null,
-                  ),
-                  child: Icon(item.icon, size: 15, color: effectiveColor),
-                ),
-                if (active)
-                  Positioned(
-                    top: -3,
-                    right: -3,
-                    child: Container(
-                      width: 12,
-                      height: 12,
-                      decoration: BoxDecoration(
-                        color: effectiveColor,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: Theme.of(context).colorScheme.surface,
-                          width: 1,
-                        ),
-                      ),
-                      child: const Icon(
-                        Icons.check_rounded,
-                        size: 8,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-              ],
+            SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.2,
+                color: colorMode.accent,
+              ),
             ),
-            const SizedBox(height: 3),
+            const SizedBox(width: 12),
             Text(
-              item.label,
+              'Rendering pages…',
               style: TextStyle(
-                fontSize: 10.5,
-                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                color: labelColor,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                color: colorMode.foreground,
               ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    );
-
-    if (item.tooltip != null) {
-      content = Tooltip(
-        message: item.tooltip!,
-        child: content,
-      );
-    }
-
-    return Expanded(child: content);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final dividerColor = Theme.of(context).dividerColor.withOpacity(0.35);
-
-    final children = <Widget>[];
-    for (int i = 0; i < items.length; i++) {
-      if (i > 0) {
-        children.add(
-          Container(
-            width: 1,
-            height: 28,
-            color: dividerColor,
-          ),
-        );
-      }
-      children.add(_buildCell(context, items[i]));
-    }
-
-    // The containing PopupMenuItem is disabled so that its own InkWell does
-    // not swallow taps meant for the individual cells. Undo the faded icon
-    // theme that the disabled state adds; each cell already chooses its own
-    // enabled/disabled colour.
-    return IconTheme.merge(
-      data: const IconThemeData(opacity: 1),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Row(
-          children: children,
-        ),
-      ),
-    );
-  }
-}
-
-// Two equal-width tappable cells side by side inside one PopupMenuItem.
-// Because PopupMenuItem only carries one value, each cell calls
-// Navigator.pop(context, value) directly via InkWell.
-class _PairedMenuRow extends StatelessWidget {
-  const _PairedMenuRow({
-    required this.icon1,
-    required this.label1,
-    required this.value1,
-    this.enabled1 = true,
-    required this.icon2,
-    required this.label2,
-    required this.value2,
-    this.enabled2 = true,
-    required this.iconColor,
-  });
-
-  final IconData icon1;
-  final String label1;
-  final String value1;
-  final bool enabled1;
-  final IconData icon2;
-  final String label2;
-  final String value2;
-  final bool enabled2;
-  final Color iconColor;
-
-  Widget _cell(
-    BuildContext context, {
-    required IconData icon,
-    required String label,
-    required String value,
-    required bool enabled,
-  }) {
-    final effectiveColor = enabled ? iconColor : Colors.grey.shade400;
-    final labelColor = enabled
-        ? Theme.of(context).colorScheme.onSurface
-        : Colors.grey.shade400;
-    return Expanded(
-      child: InkWell(
-        onTap: enabled ? () => Navigator.pop(context, value) : null,
-        borderRadius: BorderRadius.circular(8),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 10),
-          child: Row(
-            children: [
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: effectiveColor.withOpacity(0.12),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(icon, size: 15, color: effectiveColor),
-              ),
-              const SizedBox(width: 7),
-              Flexible(
-                child: Text(
-                  label,
-                  style: TextStyle(fontSize: 12.5, color: labelColor),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return IconTheme.merge(
-      data: const IconThemeData(opacity: 1),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6),
-        child: Row(
-          children: [
-            _cell(
-              context,
-              icon: icon1,
-              label: label1,
-              value: value1,
-              enabled: enabled1,
-            ),
-            Container(
-              width: 1,
-              height: 28,
-              color: Theme.of(context).dividerColor.withOpacity(0.5),
-            ),
-            _cell(
-              context,
-              icon: icon2,
-              label: label2,
-              value: value2,
-              enabled: enabled2,
             ),
           ],
         ),
@@ -3099,86 +5295,68 @@ class _MenuRow extends StatelessWidget {
   const _MenuRow({
     required this.icon,
     required this.label,
+    required this.colorMode,
     this.shortcut,
     this.enabled = true,
     this.iconColor,
-    this.active = false,
-    this.activeColor,
   });
 
   final IconData icon;
   final String label;
+  final _PdfColorMode colorMode;
   final String? shortcut;
   final bool enabled;
   final Color? iconColor;
-  final bool active;
-  final Color? activeColor;
 
   @override
   Widget build(BuildContext context) {
     final effectiveIconColor = enabled
-        ? (iconColor ?? Theme.of(context).colorScheme.primary)
-        : Colors.grey.shade400;
-    final labelColor = enabled
-        ? Theme.of(context).colorScheme.onSurface
-        : Colors.grey.shade400;
-    final bgColor = effectiveIconColor.withOpacity(0.12);
+        ? (iconColor ?? colorMode.accent)
+        : colorMode.subtitle.withOpacity(0.45);
+    final labelColor =
+        enabled ? colorMode.foreground : colorMode.subtitle.withOpacity(0.45);
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       child: Row(
         children: [
-          // Rounded icon badge
           Container(
-            width: 34,
-            height: 34,
+            width: 32,
+            height: 32,
             decoration: BoxDecoration(
-              color: active ? effectiveIconColor.withOpacity(0.18) : bgColor,
-              borderRadius: BorderRadius.circular(10),
-              border: active
-                  ? Border.all(
-                      color: effectiveIconColor.withOpacity(0.5), width: 1.5)
-                  : null,
+              color: effectiveIconColor.withOpacity(0.12),
+              borderRadius: BorderRadius.circular(9),
             ),
-            child: Icon(icon, size: 18, color: effectiveIconColor),
+            child: Icon(icon, size: 17, color: effectiveIconColor),
           ),
           const SizedBox(width: 12),
-          // Label
           Expanded(
             child: Text(
               label,
               style: TextStyle(
                 fontSize: 13.5,
-                fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                fontWeight: FontWeight.w500,
                 color: labelColor,
               ),
             ),
           ),
-          // Shortcut badge
           if (shortcut != null) ...[
             const SizedBox(width: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
               decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                color: colorMode.fieldFill,
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Text(
                 shortcut!,
                 style: TextStyle(
                   fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                  color:
-                      Theme.of(context).colorScheme.onSurface.withOpacity(0.6),
+                  fontWeight: FontWeight.w600,
+                  color: colorMode.subtitle,
                 ),
               ),
             ),
-          ],
-          // Active checkmark
-          if (active && shortcut == null) ...[
-            const SizedBox(width: 6),
-            Icon(Icons.check_rounded,
-                size: 16, color: activeColor ?? effectiveIconColor),
           ],
         ],
       ),
@@ -3186,11 +5364,65 @@ class _MenuRow extends StatelessWidget {
   }
 }
 
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({
+    required this.label,
+    required this.value,
+    required this.colorMode,
+    this.maxLines = 1,
+  });
+
+  final String label;
+  final String value;
+  final _PdfColorMode colorMode;
+  final int maxLines;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 88,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: colorMode.subtitle,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              maxLines: maxLines,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: colorMode.foreground,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _ShortcutRow extends StatelessWidget {
-  const _ShortcutRow({required this.keys, required this.action});
+  const _ShortcutRow({
+    required this.keys,
+    required this.action,
+    required this.colorMode,
+  });
 
   final String keys;
   final String action;
+  final _PdfColorMode colorMode;
 
   @override
   Widget build(BuildContext context) {
@@ -3198,14 +5430,33 @@ class _ShortcutRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         children: [
-          SizedBox(
-            width: 150,
+          Container(
+            constraints: const BoxConstraints(minWidth: 118),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: colorMode.fieldFill,
+              borderRadius: BorderRadius.circular(7),
+              border: Border.all(color: colorMode.border),
+            ),
             child: Text(
               keys,
-              style: const TextStyle(fontWeight: FontWeight.w600),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: colorMode.foreground,
+              ),
             ),
           ),
-          Expanded(child: Text(action)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              action,
+              style: TextStyle(
+                fontSize: 13,
+                color: colorMode.subtitle,
+              ),
+            ),
+          ),
         ],
       ),
     );
