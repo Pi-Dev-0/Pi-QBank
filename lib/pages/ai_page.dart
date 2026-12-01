@@ -1586,15 +1586,17 @@ class ChatMessage extends StatelessWidget {
           }
 
           // Add the bold+italic text
-          lineSpans.add(TextSpan(
-            text: currentText.substring(startIndex + 3, endIndex),
-            style: defaultStyle.copyWith(
-              fontWeight: FontWeight.w900,
-              fontStyle: FontStyle.italic,
-              color: Theme.of(context).colorScheme.primary,
-              fontSize: 18, // Increased size for boldest text
+          lineSpans.addAll(
+            mathInlineSpans(
+              currentText.substring(startIndex + 3, endIndex),
+              style: defaultStyle.copyWith(
+                fontWeight: FontWeight.w900,
+                fontStyle: FontStyle.italic,
+                color: Theme.of(context).colorScheme.primary,
+                fontSize: 18,
+              ),
             ),
-          ));
+          );
 
           currentText = currentText.substring(endIndex + 3);
         } else {
@@ -1617,13 +1619,15 @@ class ChatMessage extends StatelessWidget {
           }
 
           // Add the bold text
-          lineSpans.add(TextSpan(
-            text: currentText.substring(startIndex + 2, endIndex),
-            style: defaultStyle.copyWith(
-              fontWeight: FontWeight.bold,
-              fontSize: 16, // Increased size for bold text
+          lineSpans.addAll(
+            mathInlineSpans(
+              currentText.substring(startIndex + 2, endIndex),
+              style: defaultStyle.copyWith(
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+              ),
             ),
-          ));
+          );
 
           currentText = currentText.substring(endIndex + 2);
         } else {
@@ -1646,10 +1650,12 @@ class ChatMessage extends StatelessWidget {
           }
 
           // Add the italic text
-          lineSpans.add(TextSpan(
-            text: currentText.substring(startIndex + 1, endIndex),
-            style: defaultStyle.copyWith(fontStyle: FontStyle.italic),
-          ));
+          lineSpans.addAll(
+            mathInlineSpans(
+              currentText.substring(startIndex + 1, endIndex),
+              style: defaultStyle.copyWith(fontStyle: FontStyle.italic),
+            ),
+          );
 
           currentText = currentText.substring(endIndex + 1);
         } else {
