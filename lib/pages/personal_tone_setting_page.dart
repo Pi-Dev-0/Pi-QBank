@@ -1136,9 +1136,9 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   CircularProgressIndicator(color: _indigo),
-                  SizedBox(height: 16),
+                  SizedBox(height: 10),
                   Text('Loading your tone…',
-                      style: TextStyle(color: _muted, fontSize: 13)),
+                      style: TextStyle(color: _muted, fontSize: 12)),
                 ],
               ),
             )
@@ -1168,12 +1168,12 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
         position: _slide,
         child: SingleChildScrollView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _buildHero(),
-              const SizedBox(height: 20),
+              const SizedBox(height: 12),
               LayoutBuilder(
                 builder: (context, constraints) {
                   final presets = _buildPresetSection();
@@ -1189,17 +1189,17 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
                           child: Column(
                             children: [
                               presets,
-                              const SizedBox(height: 20),
+                              const SizedBox(height: 12),
                               traits,
                             ],
                           ),
                         ),
-                        const SizedBox(width: 20),
+                        const SizedBox(width: 14),
                         Expanded(
                           child: Column(
                             children: [
                               details,
-                              const SizedBox(height: 20),
+                              const SizedBox(height: 12),
                               preview,
                             ],
                           ),
@@ -1211,11 +1211,11 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
                   return Column(
                     children: [
                       presets,
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 12),
                       details,
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 12),
                       traits,
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 12),
                       preview,
                     ],
                   );
@@ -1231,30 +1231,30 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
   Widget _buildHero() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(22),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [_indigo, _violet],
         ),
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(
             color: _violet.withAlpha(60),
-            blurRadius: 18,
-            offset: const Offset(0, 10),
+            blurRadius: 12,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
       child: Stack(
         children: [
           Positioned(
-            right: -24,
-            top: -34,
+            right: -20,
+            top: -28,
             child: Container(
-              width: 130,
-              height: 130,
+              width: 100,
+              height: 100,
               decoration: const BoxDecoration(
                 color: Colors.white24,
                 shape: BoxShape.circle,
@@ -1262,11 +1262,11 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
             ),
           ),
           Positioned(
-            right: 52,
-            bottom: -46,
+            right: 40,
+            bottom: -36,
             child: Container(
-              width: 90,
-              height: 90,
+              width: 70,
+              height: 70,
               decoration: const BoxDecoration(
                 color: Colors.white12,
                 shape: BoxShape.circle,
@@ -1279,13 +1279,13 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
               Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(9),
+                    padding: const EdgeInsets.all(7),
                     decoration: BoxDecoration(
                       color: Colors.white.withAlpha(45),
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(10),
                     ),
                     child: const Icon(Icons.auto_awesome_rounded,
-                        color: Colors.white, size: 21),
+                        color: Colors.white, size: 18),
                   ),
                   const SizedBox(width: 10),
                   const Text(
@@ -1299,27 +1299,26 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 10),
               const Text(
                 'Make the AI feel like yours',
                 style: TextStyle(
                   color: Colors.white,
-                  fontSize: 21,
+                  fontSize: 18,
                   fontWeight: FontWeight.w800,
                   height: 1.2,
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               const Text(
-                'Choose a starting point, then fine-tune every detail. '
-                'Changes apply to new messages.',
+                'Pick a preset, then fine-tune it. Changes apply to new messages.',
                 style: TextStyle(
                   color: Colors.white70,
-                  fontSize: 12.5,
-                  height: 1.45,
+                  fontSize: 11.5,
+                  height: 1.35,
                 ),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -1339,7 +1338,7 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
 
   Widget _heroChip(IconData icon, String label, {Color color = Colors.white}) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: Colors.white.withAlpha(38),
         borderRadius: BorderRadius.circular(20),
@@ -1348,13 +1347,13 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, color: color, size: 14),
-          const SizedBox(width: 6),
+          Icon(icon, color: color, size: 12),
+          const SizedBox(width: 5),
           Text(
             label,
             style: const TextStyle(
               color: Colors.white,
-              fontSize: 11.5,
+              fontSize: 10.5,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -1373,16 +1372,16 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
   }) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: _border),
         boxShadow: [
           BoxShadow(
             color: const Color(0x0A0F172A),
-            blurRadius: 14,
-            offset: const Offset(0, 5),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
@@ -1392,15 +1391,15 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
           Row(
             children: [
               Container(
-                width: 42,
-                height: 42,
+                width: 34,
+                height: 34,
                 decoration: BoxDecoration(
                   color: color.withAlpha(22),
-                  borderRadius: BorderRadius.circular(13),
+                  borderRadius: BorderRadius.circular(11),
                 ),
-                child: Icon(icon, color: color, size: 21),
+                child: Icon(icon, color: color, size: 18),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1408,18 +1407,18 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
                     Text(
                       '${step.toString().padLeft(2, '0')}  ·  $title',
                       style: const TextStyle(
-                        fontSize: 15.5,
+                        fontSize: 14,
                         fontWeight: FontWeight.w800,
                         color: _ink,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 1),
                     Text(
                       subtitle,
                       style: const TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 10.5,
                         color: _muted,
-                        height: 1.3,
+                        height: 1.25,
                       ),
                     ),
                   ],
@@ -1427,7 +1426,7 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
               ),
             ],
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 12),
           ...children,
         ],
       ),
@@ -1444,16 +1443,16 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
       children: [
         LayoutBuilder(
           builder: (context, constraints) {
-            final columns = constraints.maxWidth >= 520 ? 3 : 2;
+            final columns = constraints.maxWidth >= 480 ? 3 : 2;
             final width =
-                (constraints.maxWidth - (columns - 1) * 12) / columns;
+                (constraints.maxWidth - (columns - 1) * 8) / columns;
             final cards = <Widget>[
               ..._presets.map((preset) => _buildPresetCard(preset)),
               _buildAddPresetCard(),
             ];
             return Wrap(
-              spacing: 12,
-              runSpacing: 12,
+              spacing: 8,
+              runSpacing: 8,
               children: [
                 for (final card in cards)
                   SizedBox(width: width, child: card),
@@ -1477,7 +1476,7 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
       borderRadius: BorderRadius.circular(16),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
           color: active ? color.withAlpha(18) : const Color(0xFFF8FAFC),
           borderRadius: BorderRadius.circular(16),
@@ -1492,17 +1491,17 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
             Row(
               children: [
                 Container(
-                  width: 34,
-                  height: 34,
+                  width: 30,
+                  height: 30,
                   decoration: BoxDecoration(
                     color: color.withAlpha(30),
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(9),
                   ),
-                  child: Icon(icon, color: color, size: 18),
+                  child: Icon(icon, color: color, size: 16),
                 ),
                 const Spacer(),
                 if (active)
-                  Icon(Icons.check_circle_rounded, color: color, size: 18),
+                  Icon(Icons.check_circle_rounded, color: color, size: 16),
                 if (isUser)
                   InkWell(
                     onTap: () => _showPresetMenu(preset),
@@ -1515,18 +1514,18 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
                   ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 7),
             Text(
               preset['name']?.toString() ?? 'Preset',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontSize: 13,
+                fontSize: 12.5,
                 fontWeight: FontWeight.w800,
                 color: _ink,
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 2),
             Text(
               (preset['purpose']?.toString().isNotEmpty ?? false)
                   ? preset['purpose'] as String
@@ -1534,9 +1533,9 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontSize: 10.5,
+                fontSize: 10,
                 color: _muted,
-                height: 1.3,
+                height: 1.25,
               ),
             ),
           ],
@@ -1550,8 +1549,8 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
       onTap: _showSavePresetDialog,
       borderRadius: BorderRadius.circular(16),
       child: Container(
-        height: 116,
-        padding: const EdgeInsets.all(12),
+        height: 94,
+        padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
           color: Colors.transparent,
           borderRadius: BorderRadius.circular(16),
@@ -1560,14 +1559,14 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
         child: const Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.add_rounded, color: _indigo, size: 26),
-            SizedBox(height: 8),
+            Icon(Icons.add_rounded, color: _indigo, size: 22),
+            SizedBox(height: 6),
             Text(
-              'Save current as preset',
+              'Save as preset',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: _indigo,
-                fontSize: 12,
+                fontSize: 11,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -1615,13 +1614,13 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
         ),
         const SizedBox(height: 2),
         Wrap(
-          spacing: 8,
+          spacing: 6,
           children: [
             for (final language in _languageChoices)
               ActionChip(
                 label: Text(language,
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 10.5,
                       color: _languageController.text.trim() == language
                           ? Colors.white
                           : _muted,
@@ -1631,7 +1630,7 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
                     : const Color(0xFFF1F5F9),
                 side: BorderSide.none,
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                 onPressed: () {
                   setState(() => _languageController.text = language);
                   _markDirty();
@@ -1639,7 +1638,7 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
               ),
           ],
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 10),
         _buildField(
           controller: _purposeController,
           label: 'Purpose',
@@ -1663,7 +1662,7 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
     int? maxLength,
   }) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.only(bottom: 10),
       child: TextField(
         controller: controller,
         maxLines: maxLines,
@@ -1673,22 +1672,23 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
           labelText: label,
           hintText: hint,
           helperText: helper,
-          helperMaxLines: 2,
-          prefixIcon: Icon(icon, color: _indigo, size: 19),
+          helperStyle: const TextStyle(fontSize: 10, color: _muted),
+          helperMaxLines: 1,
+          prefixIcon: Icon(icon, color: _indigo, size: 17),
           filled: true,
           fillColor: const Color(0xFFF8FAFC),
           contentPadding:
-              const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
+              const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
           border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(10),
             borderSide: const BorderSide(color: _border),
           ),
           enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(10),
             borderSide: const BorderSide(color: _border),
           ),
           focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(10),
             borderSide: const BorderSide(color: _indigo, width: 1.6),
           ),
         ),
@@ -1707,22 +1707,22 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
         if (_traits.isEmpty)
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 16),
+            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
             decoration: BoxDecoration(
               color: const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(12),
               border: Border.all(color: _border),
             ),
             child: const Column(
               children: [
-                Icon(Icons.tune_rounded, color: _muted, size: 30),
-                SizedBox(height: 8),
+                Icon(Icons.tune_rounded, color: _muted, size: 24),
+                SizedBox(height: 6),
                 Text('No traits yet',
                     style: TextStyle(
-                        fontWeight: FontWeight.w700, color: _ink, fontSize: 13)),
-                SizedBox(height: 4),
+                        fontWeight: FontWeight.w700, color: _ink, fontSize: 12)),
+                SizedBox(height: 2),
                 Text('Add one below or tap a suggestion.',
-                    style: TextStyle(color: _muted, fontSize: 11.5)),
+                    style: TextStyle(color: _muted, fontSize: 10.5)),
               ],
             ),
           )
@@ -1739,33 +1739,33 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
             style: OutlinedButton.styleFrom(
               foregroundColor: _indigo,
               side: BorderSide(color: _indigo.withAlpha(120)),
-              padding: const EdgeInsets.symmetric(vertical: 13),
+              padding: const EdgeInsets.symmetric(vertical: 10),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(10),
               ),
             ),
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 10),
         const Text(
           'Quick add',
           style: TextStyle(
-              fontSize: 11.5, fontWeight: FontWeight.w700, color: _muted),
+              fontSize: 10.5, fontWeight: FontWeight.w700, color: _muted),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          spacing: 6,
+          runSpacing: 6,
           children: [
             for (final suggestion in _traitSuggestions)
               ActionChip(
-                avatar: const Icon(Icons.add_rounded, size: 14),
+                avatar: const Icon(Icons.add_rounded, size: 13),
                 label: Text(suggestion['trait'] ?? '',
-                    style: const TextStyle(fontSize: 11)),
+                    style: const TextStyle(fontSize: 10.5)),
                 backgroundColor: const Color(0xFFF1F5F9),
                 side: BorderSide.none,
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                 onPressed: () => _addSuggestedTrait(suggestion),
               ),
           ],
@@ -1776,11 +1776,11 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
 
   Widget _buildTraitRow(int index, _TraitEntry trait) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: _border),
       ),
       child: Column(
@@ -1799,7 +1799,7 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
                   ),
                 ),
               ),
-              const SizedBox(width: 9),
+              const SizedBox(width: 7),
               Text(
                 'Trait ${index + 1}',
                 style: const TextStyle(
@@ -1816,7 +1816,7 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           LayoutBuilder(
             builder: (context, constraints) {
               final nameField = _buildTraitField(
@@ -1835,7 +1835,7 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
                 return Column(
                   children: [
                     nameField,
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                     valueField,
                   ],
                 );
@@ -1843,7 +1843,7 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
               return Row(
                 children: [
                   Expanded(child: nameField),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
                   Expanded(child: valueField),
                 ],
               );
@@ -1896,10 +1896,10 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
       children: [
         Container(
           width: double.infinity,
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: const Color(0xFF0F172A),
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(12),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1907,8 +1907,8 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
               Row(
                 children: [
                   const Icon(Icons.terminal_rounded,
-                      color: Color(0xFF38BDF8), size: 16),
-                  const SizedBox(width: 8),
+                      color: Color(0xFF38BDF8), size: 14),
+                  const SizedBox(width: 6),
                   const Text(
                     'SYSTEM INSTRUCTION',
                     style: TextStyle(
@@ -1923,26 +1923,26 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
                     onTap: _copyPreview,
                     borderRadius: BorderRadius.circular(8),
                     child: const Padding(
-                      padding: EdgeInsets.all(5),
+                      padding: EdgeInsets.all(4),
                       child: Icon(Icons.copy_rounded,
-                          color: Colors.white70, size: 16),
+                          color: Colors.white70, size: 15),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               Text(
                 _previewText,
                 style: const TextStyle(
                   color: Color(0xFFE2E8F0),
-                  fontSize: 12.5,
-                  height: 1.55,
+                  fontSize: 11.5,
+                  height: 1.4,
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         const Row(
           children: [
             Icon(Icons.info_outline_rounded, size: 14, color: _muted),
@@ -1967,15 +1967,15 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
         boxShadow: [
           BoxShadow(
             color: const Color(0x0A0F172A),
-            blurRadius: 14,
-            offset: const Offset(0, -4),
+            blurRadius: 10,
+            offset: const Offset(0, -3),
           ),
         ],
       ),
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: LayoutBuilder(
             builder: (context, constraints) {
               final save = FilledButton.icon(
@@ -1984,9 +1984,9 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
                 label: Text(constraints.maxWidth < 460 ? 'Save' : 'Save tone'),
                 style: FilledButton.styleFrom(
                   backgroundColor: _indigo,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  padding: const EdgeInsets.symmetric(vertical: 10),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                 ),
               );
@@ -1998,9 +1998,9 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
                 style: OutlinedButton.styleFrom(
                   foregroundColor: _violet,
                   side: BorderSide(color: _violet.withAlpha(120)),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  padding: const EdgeInsets.symmetric(vertical: 10),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                 ),
               );
@@ -2008,7 +2008,7 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
                 return Column(
                   children: [
                     SizedBox(width: double.infinity, child: save),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     SizedBox(width: double.infinity, child: preset),
                   ],
                 );
@@ -2016,7 +2016,7 @@ class _PersonalToneSettingPageState extends State<PersonalToneSettingPage>
               return Row(
                 children: [
                   Expanded(child: save),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 8),
                   Expanded(child: preset),
                 ],
               );

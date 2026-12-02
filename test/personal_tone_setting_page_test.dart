@@ -59,7 +59,7 @@ void main() {
       (tester) async {
     await pumpPage(tester);
 
-    final saveButton = find.text('Save as preset');
+    final saveButton = find.text('Save as preset').first;
     await tester.ensureVisible(saveButton);
     await tester.tap(saveButton);
     await tester.pump();
