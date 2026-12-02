@@ -2057,51 +2057,6 @@ class _AIPageState extends State<AIPage>
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              InkWell(
-                onTap: _openPersonalTone,
-                borderRadius: BorderRadius.circular(14),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: _toneName.isNotEmpty
-                        ? _primaryViolet.withOpacity(0.09)
-                        : const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: _toneName.isNotEmpty
-                          ? _primaryViolet.withOpacity(0.28)
-                          : const Color(0xFFE2E8F0),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.tune_rounded,
-                        size: 13,
-                        color: _toneName.isNotEmpty
-                            ? _primaryViolet
-                            : const Color(0xFF64748B),
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        _toneName.isNotEmpty ? _toneName : 'Tone',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: _toneName.isNotEmpty
-                              ? _primaryViolet
-                              : const Color(0xFF475569),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
             ],
           ),
           if (_selectedImage != null) ...[
