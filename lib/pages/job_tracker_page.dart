@@ -1,16 +1,23 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:pi_qbank/constants/app_colors.dart';
+import 'package:pi_qbank/pages/in_app_pdf_viewer_page.dart';
+import 'package:pi_qbank/widgets/delete_confirmation_dialog.dart';
 import 'package:pi_qbank/widgets/custom_app_bar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
-/// Lets students save job-related information such as personal details,
-/// application dates, application form PDFs and requirements for
-/// Bangladeshi government job applications.
+/// A local-first workspace for tracking job applications, deadlines and files.
 class JobTrackerPage extends StatefulWidget {
-  const JobTrackerPage({super.key});
+  const JobTrackerPage({super.key, this.initialSharedText});
+
+  final String? initialSharedText;
 
   @override
   State<JobTrackerPage> createState() => _JobTrackerPageState();
@@ -18,8 +25,25 @@ class JobTrackerPage extends StatefulWidget {
 
 class _JobTrackerPageState extends State<JobTrackerPage> {
   static const String _prefsKey = 'savedJobs';
+  static const List<String> _statuses = <String>[
+    'Applied',
+    'Shortlisted',
+    'Interview',
+    'Offered',
+    'Rejected',
+    'Withdrawn',
+  ];
+  static const List<String> _priorities = <String>['Low', 'Medium', 'High'];
 
-  List<Map<String, dynamic>> _jobs = [];
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+  List<Map<String, dynamic>> _jobs = <Map<String, dynamic>>[];
+  String _searchQuery = '';
+  String _statusFilter = 'All';
+  String _sortBy = 'Recent';
+  bool _isLoading = true;
+  bool _isSearchOpen = false;
+  bool _initialSharePromptShown = false;
 
   @override
   void initState() {
@@ -27,26 +51,45 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
     _loadJobs();
   }
 
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _searchFocusNode.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadJobs() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_prefsKey);
     final loaded = <Map<String, dynamic>>[];
+
     if (raw != null) {
       try {
         final decoded = json.decode(raw);
         if (decoded is List) {
           for (final entry in decoded) {
             if (entry is Map) {
-              loaded.add(Map<String, dynamic>.from(entry));
+              loaded.add(_normaliseJob(Map<String, dynamic>.from(entry)));
             }
           }
         }
       } catch (_) {
-        // Ignore malformed saved jobs.
+        // Ignore malformed saved jobs and let the user start fresh.
       }
     }
+
     if (!mounted) return;
-    setState(() => _jobs = loaded);
+    setState(() {
+      _jobs = loaded;
+      _isLoading = false;
+    });
+
+    if (widget.initialSharedText != null && !_initialSharePromptShown) {
+      _initialSharePromptShown = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showSharedTextDialog(widget.initialSharedText!);
+      });
+    }
   }
 
   Future<void> _saveJobs() async {
@@ -54,291 +97,1783 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
     await prefs.setString(_prefsKey, json.encode(_jobs));
   }
 
+  Map<String, dynamic> _normaliseJob(Map<String, dynamic> job) {
+    final status = job['status']?.toString();
+    final priority = job['priority']?.toString();
+    final attachments = _normaliseAttachments(job);
+    return <String, dynamic>{
+      ...job,
+      'id': job['id']?.toString() ?? _newJobId(),
+      'company': job['company']?.toString() ?? '',
+      'position': job['position']?.toString() ?? '',
+      'applicationDate': job['applicationDate']?.toString() ?? '',
+      'deadline': job['deadline']?.toString() ?? '',
+      'location': job['location']?.toString() ?? '',
+      'websiteUrl': job['websiteUrl']?.toString() ?? '',
+      'notes': job['notes']?.toString() ?? '',
+      'status': _statuses.contains(status) ? status : 'Applied',
+      'priority': _priorities.contains(priority) ? priority : 'Medium',
+      'pdfBase64': job['pdfBase64']?.toString(),
+      'pdfName': job['pdfName']?.toString(),
+      'attachments': attachments,
+    };
+  }
+
+  List<Map<String, dynamic>> _normaliseAttachments(
+    Map<String, dynamic> job,
+  ) {
+    final attachments = <Map<String, dynamic>>[];
+    final rawAttachments = job['attachments'];
+
+    if (rawAttachments is List) {
+      for (final rawAttachment in rawAttachments) {
+        final attachment = _normaliseAttachment(rawAttachment);
+        if (attachment != null) attachments.add(attachment);
+      }
+    }
+
+    // Migrate jobs created by the original single-PDF implementation.
+    if (attachments.isEmpty) {
+      final legacyBase64 = job['pdfBase64']?.toString();
+      final legacyName = job['pdfName']?.toString();
+      if (legacyBase64 != null && legacyBase64.isNotEmpty) {
+        attachments.add(<String, dynamic>{
+          'name': legacyName?.isNotEmpty == true
+              ? legacyName
+              : 'Application form.pdf',
+          'base64': legacyBase64,
+          'extension': _fileExtension(legacyName ?? 'pdf'),
+        });
+      }
+    }
+    return attachments;
+  }
+
+  Map<String, dynamic>? _normaliseAttachment(Object? rawAttachment) {
+    if (rawAttachment is! Map) return null;
+    final base64 = rawAttachment['base64']?.toString() ??
+        rawAttachment['pdfBase64']?.toString() ??
+        '';
+    final name = rawAttachment['name']?.toString() ??
+        rawAttachment['fileName']?.toString() ??
+        'Attachment';
+    if (base64.isEmpty) return null;
+    return <String, dynamic>{
+      'name': name,
+      'base64': base64,
+      'extension': _fileExtension(
+        rawAttachment['extension']?.toString().isNotEmpty == true
+            ? rawAttachment['extension'].toString()
+            : name,
+      ),
+    };
+  }
+
+  String _fileExtension(String fileName) {
+    final parts = fileName.split('.');
+    return parts.length > 1 ? parts.last.toLowerCase() : '';
+  }
+
   String _newJobId() {
-    return 'job_${DateTime.now().millisecondsSinceEpoch}_${_jobs.length}';
+    return 'job_${DateTime.now().microsecondsSinceEpoch}_${_jobs.length}';
   }
 
   void _saveJob(Map<String, dynamic> job) {
+    final normalised = _normaliseJob(job);
     setState(() {
-      _jobs = [..._jobs.where((j) => j['id'] != job['id']), job];
+      final updated = <Map<String, dynamic>>[..._jobs];
+      final index = updated.indexWhere(
+        (savedJob) => savedJob['id'] == normalised['id'],
+      );
+      if (index == -1) {
+        updated.add(normalised);
+      } else {
+        updated[index] = normalised;
+      }
+      _jobs = updated;
     });
-    _saveJobs();
+    unawaited(_saveJobs());
   }
 
-  void _deleteJob(String id) {
-    setState(() {
-      _jobs = _jobs.where((j) => j['id'] != id).toList();
-    });
-    _saveJobs();
+  void _updateJobField(String id, String field, Object? value) {
+    final index = _jobs.indexWhere((job) => job['id'] == id);
+    if (index == -1) return;
+    _saveJob(<String, dynamic>{..._jobs[index], field: value});
   }
 
-  Future<void> _pickApplicationForm(String jobId) async {
+  void _deleteJob(String id, {bool showUndo = true}) {
+    final index = _jobs.indexWhere((job) => job['id'] == id);
+    if (index == -1) return;
+    final removed = _jobs[index];
+    setState(() {
+      _jobs = <Map<String, dynamic>>[
+        ..._jobs.where((job) => job['id'] != id),
+      ];
+    });
+    unawaited(_saveJobs());
+
+    if (!showUndo || !mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('Job removed'),
+        behavior: SnackBarBehavior.floating,
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () {
+            setState(() {
+              final restored = <Map<String, dynamic>>[..._jobs];
+              final insertAt = index.clamp(0, restored.length);
+              restored.insert(insertAt, removed);
+              _jobs = restored;
+            });
+            unawaited(_saveJobs());
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickAttachments(String jobId) async {
     try {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
-        allowedExtensions: <String>['pdf'],
+        allowedExtensions: <String>['pdf', 'png', 'jpg', 'jpeg', 'webp'],
+        allowMultiple: true,
+        withData: true,
       );
-      if (result == null || result.files.isEmpty) return;
-      final file = result.files.first;
-      final bytes = file.bytes;
-      if (bytes == null) return;
-      final job = _jobs.firstWhere((j) => j['id'] == jobId);
-      _saveJob({
+      if (result == null || result.files.isEmpty || !mounted) return;
+      final job = _jobs.firstWhere((savedJob) => savedJob['id'] == jobId);
+      final attachments = <Map<String, dynamic>>[
+        ..._normaliseAttachments(job),
+      ];
+      var addedCount = 0;
+
+      for (final file in result.files) {
+        final bytes = file.bytes;
+        if (bytes == null) continue;
+        final encoded = base64Encode(bytes);
+        final alreadyAttached = attachments.any(
+          (attachment) =>
+              attachment['name'] == file.name &&
+              attachment['base64'] == encoded,
+        );
+        if (alreadyAttached) continue;
+        attachments.add(<String, dynamic>{
+          'name': file.name,
+          'base64': encoded,
+          'extension': _fileExtension(file.extension ?? file.name),
+        });
+        addedCount++;
+      }
+
+      if (addedCount == 0) {
+        _showMessage('No new files were attached');
+        return;
+      }
+
+      _saveJob(<String, dynamic>{
         ...job,
-        'pdfBase64': base64Encode(bytes),
-        'pdfName': file.name,
+        'attachments': attachments,
+        // Clear the legacy fields once the job has been migrated.
+        'pdfBase64': null,
+        'pdfName': null,
       });
+      _showMessage(
+        '$addedCount file${addedCount == 1 ? '' : 's'} attached',
+      );
     } catch (_) {
-      // File picking can be dismissed or fail on some platforms.
+      _showMessage('Could not attach the selected files');
     }
   }
 
-  Future<void> _showAddJobDialog() async {
-    final companyController = TextEditingController();
-    final positionController = TextEditingController();
-    final dateController = TextEditingController();
-    final notesController = TextEditingController();
+  Future<void> _removeAttachment(String jobId, int attachmentIndex) async {
+    final job = _jobs.firstWhere((savedJob) => savedJob['id'] == jobId);
+    final attachments = <Map<String, dynamic>>[
+      ..._normaliseAttachments(job),
+    ];
+    if (attachmentIndex < 0 || attachmentIndex >= attachments.length) return;
 
-    final saved = await showDialog<bool>(
+    final attachment = attachments[attachmentIndex];
+    final name = attachment['name']?.toString() ?? 'Attachment';
+    final extension = attachment['extension']?.toString() ?? '';
+    final shouldRemove = await showDeleteConfirmationDialog(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: AppColors.white,
-        title: const Text('Add Job'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+      title: 'Remove attachment?',
+      message: 'This file will be removed from the job tracker.',
+      paperTitle: name,
+      paperSubtitle: extension == 'pdf' ? 'PDF attachment' : 'Image attachment',
+      confirmLabel: 'Remove',
+      confirmIcon: Icons.delete_outline,
+      confirmColor: AppColors.redError,
+    );
+    if (shouldRemove != true || !mounted) return;
+
+    attachments.removeAt(attachmentIndex);
+    _saveJob(<String, dynamic>{
+      ...job,
+      'attachments': attachments,
+      'pdfBase64': null,
+      'pdfName': null,
+    });
+    _showMessage('Attachment removed');
+  }
+
+  Future<void> _openApplicationWebsite(String rawUrl) async {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return;
+    final url = Uri.tryParse(
+      trimmed.startsWith('http://') || trimmed.startsWith('https://')
+          ? trimmed
+          : 'https://$trimmed',
+    );
+    if (url == null || !await canLaunchUrl(url)) {
+      _showMessage('Could not open that website link');
+      return;
+    }
+    await launchUrl(url, mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> _openAttachment(Map<String, dynamic> attachment) async {
+    final encoded = attachment['base64']?.toString() ?? '';
+    final name = attachment['name']?.toString() ?? 'Attachment';
+    final extension = attachment['extension']?.toString() ?? '';
+    if (encoded.isEmpty) return;
+
+    try {
+      final bytes = base64Decode(encoded);
+      if (extension == 'pdf') {
+        final temporaryDirectory = await getTemporaryDirectory();
+        final safeName = name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+        final file = File(
+          '${temporaryDirectory.path}/pi_qbank_${DateTime.now().microsecondsSinceEpoch}_$safeName',
+        );
+        await file.writeAsBytes(bytes, flush: true);
+        if (!mounted) return;
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => InAppPdfViewerPage(
+              filePath: file.path,
+              title: name,
+            ),
+          ),
+        );
+        try {
+          await file.delete();
+        } catch (_) {
+          // The operating system can clean up the temporary file later.
+        }
+        return;
+      }
+
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        barrierColor: Colors.black87,
+        builder: (dialogContext) => Dialog(
+          backgroundColor: Colors.black,
+          insetPadding: const EdgeInsets.all(18),
+          child: Stack(
             children: [
-              TextField(
-                controller: companyController,
-                decoration: const InputDecoration(
-                  labelText: 'Company / office',
-                  hintText: 'e.g. Bangladesh Bank',
+              InteractiveViewer(
+                minScale: 0.5,
+                maxScale: 4,
+                child: Image.memory(
+                  bytes,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(32),
+                      child: Text(
+                        'Could not preview this image',
+                        style: TextStyle(color: Colors.white),
+                      ),
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: positionController,
-                decoration: const InputDecoration(
-                  labelText: 'Position / role',
-                  hintText: 'e.g. Senior Officer',
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: dateController,
-                decoration: const InputDecoration(
-                  labelText: 'Application date',
-                  hintText: 'yyyy-mm-dd',
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: notesController,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Notes / requirements',
-                  hintText: 'BD govt job details, exam info, etc.',
+              Positioned(
+                top: 4,
+                right: 4,
+                child: IconButton(
+                  tooltip: 'Close preview',
+                  onPressed: () => Navigator.pop(dialogContext),
+                  icon: const Icon(Icons.close, color: Colors.white),
                 ),
               ),
             ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
+      );
+    } catch (_) {
+      _showMessage('Could not open $name');
+    }
+  }
+
+  Future<void> _showSharedTextDialog(String sharedText) async {
+    final text = sharedText.trim();
+    if (text.isEmpty) return;
+
+    if (_jobs.isEmpty) {
+      final addJob = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Shared SMS received'),
+          content: const Text(
+            'Add a job first, then this SMS can be saved directly to its notes.',
           ),
-          ElevatedButton(
-            onPressed: () async {
-              final company = companyController.text.trim();
-              final position = positionController.text.trim();
-              if (company.isEmpty || position.isEmpty) {
-                ScaffoldMessenger.of(dialogContext).showSnackBar(
-                  const SnackBar(
-                      content: Text('Company and position are required.')),
-                );
-                return;
-              }
-              Navigator.pop(dialogContext, true);
-            },
-            child: const Text('Add'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Later'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Add a job'),
+            ),
+          ],
+        ),
+      );
+      if (addJob == true && mounted) {
+        await _showJobEditor();
+        if (mounted && _jobs.isNotEmpty) {
+          await _showSharedTextDialog(text);
+        }
+      }
+      return;
+    }
+
+    var selectedJobId = _jobs.first['id']?.toString() ?? '';
+    final targetJobId = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: AppColors.deepPurple.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.sms_outlined,
+                  color: AppColors.deepPurple,
+                ),
+              ),
+              const SizedBox(width: 10),
+              const Expanded(child: Text('Save shared SMS')),
+            ],
           ),
-        ],
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Choose the job this message belongs to:',
+                  style: TextStyle(color: AppColors.mediumGrey),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: selectedJobId,
+                  isExpanded: true,
+                  decoration: _editorDecoration(
+                    label: 'Job',
+                    icon: Icons.business_center_outlined,
+                  ),
+                  items: _jobs
+                      .map(
+                        (job) => DropdownMenuItem<String>(
+                          value: job['id']?.toString() ?? '',
+                          child: Text(
+                            job['company']?.toString() ?? 'Unnamed job',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) {
+                    if (value != null) {
+                      setDialogState(() => selectedJobId = value);
+                    }
+                  },
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  constraints: const BoxConstraints(maxHeight: 190),
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.lightBlueGrey,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: SingleChildScrollView(
+                    child: SelectableText(
+                      text,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        height: 1.4,
+                        color: AppColors.darkGrey,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.pop(dialogContext, selectedJobId),
+              icon: const Icon(Icons.save_outlined),
+              label: const Text('Save to notes'),
+            ),
+          ],
+        ),
       ),
     );
 
-    if (saved ?? false) {
-      _saveJob({
-        'id': _newJobId(),
-        'company': companyController.text.trim(),
-        'position': positionController.text.trim(),
-        'applicationDate': dateController.text.trim(),
-        'notes': notesController.text.trim(),
-        'pdfBase64': null,
-        'pdfName': null,
-      });
+    if (targetJobId == null || !mounted) return;
+    final jobIndex = _jobs.indexWhere((job) => job['id'] == targetJobId);
+    if (jobIndex == -1) return;
+    final job = _jobs[jobIndex];
+    final existingNotes = job['notes']?.toString().trim() ?? '';
+    final timestamp = DateFormat('dd MMM yyyy, hh:mm a').format(DateTime.now());
+    final smsNote = 'Shared SMS • $timestamp\n$text';
+    _saveJob(<String, dynamic>{
+      ...job,
+      'notes': existingNotes.isEmpty ? smsNote : '$existingNotes\n\n$smsNote',
+    });
+    _showMessage('SMS saved to ${job['company']}');
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
+  Future<void> _chooseDate(
+    BuildContext dialogContext,
+    TextEditingController controller,
+  ) async {
+    final current = _parseDate(controller.text) ?? DateTime.now();
+    final selected = await showDatePicker(
+      context: dialogContext,
+      initialDate: current,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+      helpText: 'Select date',
+    );
+    if (selected != null) {
+      controller.text = DateFormat('dd MMM yyyy').format(selected);
     }
+  }
+
+  Future<void> _showJobEditor({Map<String, dynamic>? existing}) async {
+    final companyController = TextEditingController(
+      text: existing?['company']?.toString() ?? '',
+    );
+    final positionController = TextEditingController(
+      text: existing?['position']?.toString() ?? '',
+    );
+    final applicationDateController = TextEditingController(
+      text: existing?['applicationDate']?.toString() ?? '',
+    );
+    final notesController = TextEditingController(
+      text: existing?['notes']?.toString() ?? '',
+    );
+    final deadlineController = TextEditingController(
+      text: existing?['deadline']?.toString() ?? '',
+    );
+    final locationController = TextEditingController(
+      text: existing?['location']?.toString() ?? '',
+    );
+    final websiteController = TextEditingController(
+      text: existing?['websiteUrl']?.toString() ?? '',
+    );
+    final formKey = GlobalKey<FormState>();
+    var status = _statuses.contains(existing?['status'])
+        ? existing!['status'] as String
+        : 'Applied';
+    var priority = _priorities.contains(existing?['priority'])
+        ? existing!['priority'] as String
+        : 'Medium';
+    final messenger = ScaffoldMessenger.of(context);
+
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          return AlertDialog(
+            backgroundColor: AppColors.white,
+            surfaceTintColor: Colors.transparent,
+            title: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.deepPurple.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(
+                    existing == null
+                        ? Icons.add_business_rounded
+                        : Icons.edit_note_rounded,
+                    color: AppColors.deepPurple,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Text(existing == null ? 'Add Job' : 'Edit Job'),
+              ],
+            ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: Form(
+                key: formKey,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _editorField(
+                        controller: companyController,
+                        label: 'Company / office',
+                        hint: 'e.g. Bangladesh Bank',
+                        icon: Icons.business_outlined,
+                        validator: (value) =>
+                            value == null || value.trim().isEmpty
+                                ? 'Company or office is required'
+                                : null,
+                      ),
+                      const SizedBox(height: 12),
+                      _editorField(
+                        controller: positionController,
+                        label: 'Position / role',
+                        hint: 'e.g. Senior Officer',
+                        icon: Icons.badge_outlined,
+                        validator: (value) =>
+                            value == null || value.trim().isEmpty
+                                ? 'Position or role is required'
+                                : null,
+                      ),
+                      const SizedBox(height: 12),
+                      _editorField(
+                        controller: applicationDateController,
+                        label: 'Application date',
+                        hint: 'yyyy-mm-dd or 01 Feb 2026',
+                        icon: Icons.event_available_outlined,
+                        keyboardType: TextInputType.datetime,
+                        suffix: IconButton(
+                          tooltip: 'Choose date',
+                          onPressed: () => _chooseDate(
+                            dialogContext,
+                            applicationDateController,
+                          ),
+                          icon: const Icon(Icons.calendar_month_outlined),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      _editorField(
+                        controller: notesController,
+                        label: 'Notes / requirements',
+                        hint: 'Exam info, preparation notes, contact details…',
+                        icon: Icons.notes_outlined,
+                        maxLines: 3,
+                      ),
+                      const SizedBox(height: 12),
+                      _editorField(
+                        controller: deadlineController,
+                        label: 'Deadline (optional)',
+                        hint: 'When should you follow up?',
+                        icon: Icons.alarm_outlined,
+                        keyboardType: TextInputType.datetime,
+                        suffix: IconButton(
+                          tooltip: 'Choose deadline',
+                          onPressed: () => _chooseDate(
+                            dialogContext,
+                            deadlineController,
+                          ),
+                          icon: const Icon(Icons.calendar_month_outlined),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      _editorField(
+                        controller: locationController,
+                        label: 'Location (optional)',
+                        hint: 'e.g. Dhaka / Remote',
+                        icon: Icons.location_on_outlined,
+                      ),
+                      const SizedBox(height: 12),
+                      _editorField(
+                        controller: websiteController,
+                        label: 'Application website (optional)',
+                        hint: 'https://example.com/apply',
+                        icon: Icons.language_outlined,
+                        keyboardType: TextInputType.url,
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              value: status,
+                              isExpanded: true,
+                              decoration: _editorDecoration(
+                                label: 'Status',
+                                icon: Icons.flag_outlined,
+                              ),
+                              items: _statuses
+                                  .map(
+                                    (item) => DropdownMenuItem<String>(
+                                      value: item,
+                                      child: Text(item),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (value) {
+                                if (value != null) {
+                                  setDialogState(() => status = value);
+                                }
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              value: priority,
+                              isExpanded: true,
+                              decoration: _editorDecoration(
+                                label: 'Priority',
+                                icon: Icons.priority_high_rounded,
+                              ),
+                              items: _priorities
+                                  .map(
+                                    (item) => DropdownMenuItem<String>(
+                                      value: item,
+                                      child: Text(item),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (value) {
+                                if (value != null) {
+                                  setDialogState(() => priority = value);
+                                }
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancel'),
+              ),
+              FilledButton.icon(
+                onPressed: () {
+                  if (!(formKey.currentState?.validate() ?? false)) return;
+                  Navigator.pop(dialogContext, <String, dynamic>{
+                    if (existing != null) ...existing,
+                    'id': existing?['id'] ?? _newJobId(),
+                    'company': companyController.text.trim(),
+                    'position': positionController.text.trim(),
+                    'applicationDate': applicationDateController.text.trim(),
+                    'notes': notesController.text.trim(),
+                    'deadline': deadlineController.text.trim(),
+                    'location': locationController.text.trim(),
+                    'websiteUrl': websiteController.text.trim(),
+                    'status': status,
+                    'priority': priority,
+                  });
+                },
+                icon: Icon(existing == null ? Icons.add : Icons.check),
+                label: Text(existing == null ? 'Add' : 'Save changes'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    // showDialog completes as soon as Navigator.pop is called, while the
+    // modal exit animation is still using the field controllers for a frame.
+    // Dispose just after that transition so the route never reads a disposed
+    // controller on slower devices.
+    unawaited(Future<void>.delayed(const Duration(milliseconds: 300), () {
+      companyController.dispose();
+      positionController.dispose();
+      applicationDateController.dispose();
+      notesController.dispose();
+      deadlineController.dispose();
+      locationController.dispose();
+      websiteController.dispose();
+    }));
+
+    if (result != null) {
+      _saveJob(result);
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(existing == null ? 'Job added' : 'Job updated'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    }
+  }
+
+  InputDecoration _editorDecoration({required String label, IconData? icon}) {
+    return InputDecoration(
+      labelText: label,
+      prefixIcon: icon == null ? null : Icon(icon, size: 20),
+      filled: true,
+      fillColor: AppColors.lightBlueGrey.withOpacity(0.55),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide.none,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: Colors.black.withOpacity(0.06)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: AppColors.deepPurple, width: 1.5),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: AppColors.redError),
+      ),
+    );
+  }
+
+  Widget _editorField({
+    required TextEditingController controller,
+    required String label,
+    required String hint,
+    required IconData icon,
+    String? Function(String?)? validator,
+    TextInputType? keyboardType,
+    Widget? suffix,
+    int maxLines = 1,
+  }) {
+    return TextFormField(
+      controller: controller,
+      keyboardType: keyboardType,
+      maxLines: maxLines,
+      validator: validator,
+      decoration: _editorDecoration(label: label, icon: icon).copyWith(
+        hintText: hint,
+        suffixIcon: suffix,
+      ),
+    );
+  }
+
+  void _showStatusPicker(Map<String, dynamic> job) {
+    showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: AppColors.white,
+      builder: (sheetContext) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+          children: [
+            const Text(
+              'Update application status',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 8),
+            ..._statuses.map(
+              (status) => RadioListTile<String>(
+                value: status,
+                groupValue: job['status']?.toString(),
+                title: Text(status),
+                activeColor: _statusColor(status),
+                onChanged: (value) => Navigator.pop(sheetContext, value),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ).then((selected) {
+      if (selected != null) {
+        _updateJobField(job['id'] as String, 'status', selected);
+        _showMessage('Status updated to $selected');
+      }
+    });
+  }
+
+  Future<void> _confirmDelete(Map<String, dynamic> job) async {
+    final shouldDelete = await showDeleteConfirmationDialog(
+      context: context,
+      title: 'Delete job?',
+      message:
+          'This job will be removed from your tracker. You can undo it right after deleting.',
+      paperTitle: job['company']?.toString() ?? 'Unnamed job',
+      paperSubtitle: job['position']?.toString() ?? '',
+      confirmLabel: 'Delete job',
+      confirmIcon: Icons.delete_outline,
+      confirmColor: AppColors.redError,
+    );
+    if (shouldDelete ?? false) {
+      _deleteJob(job['id'] as String);
+    }
+  }
+
+  DateTime? _parseDate(Object? value) {
+    final text = value?.toString().trim() ?? '';
+    if (text.isEmpty) return null;
+    final iso = DateTime.tryParse(text);
+    if (iso != null) return iso;
+    for (final pattern in <String>['dd MMM yyyy', 'dd/MM/yyyy', 'MM/dd/yyyy']) {
+      try {
+        return DateFormat(pattern).parseStrict(text);
+      } catch (_) {
+        // Try the next supported format.
+      }
+    }
+    return null;
+  }
+
+  String _displayDate(String raw) {
+    final date = _parseDate(raw);
+    return date == null ? raw : DateFormat('dd MMM yyyy').format(date);
+  }
+
+  int? _daysUntil(String raw) {
+    final date = _parseDate(raw);
+    if (date == null) return null;
+    final today = DateTime.now();
+    final start = DateTime(today.year, today.month, today.day);
+    final target = DateTime(date.year, date.month, date.day);
+    return target.difference(start).inDays;
+  }
+
+  List<Map<String, dynamic>> get _visibleJobs {
+    final query = _searchQuery.trim().toLowerCase();
+    final filtered = _jobs.where((job) {
+      final status = job['status']?.toString() ?? 'Applied';
+      final haystack = <String>[
+        job['company']?.toString() ?? '',
+        job['position']?.toString() ?? '',
+        job['location']?.toString() ?? '',
+        job['websiteUrl']?.toString() ?? '',
+        job['notes']?.toString() ?? '',
+        status,
+      ].join(' ').toLowerCase();
+      return (_statusFilter == 'All' || status == _statusFilter) &&
+          (query.isEmpty || haystack.contains(query));
+    }).toList();
+
+    filtered.sort((a, b) {
+      if (_sortBy == 'Name') {
+        return (a['company']?.toString() ?? '')
+            .toLowerCase()
+            .compareTo((b['company']?.toString() ?? '').toLowerCase());
+      }
+      if (_sortBy == 'Deadline') {
+        final aDate = _parseDate(a['deadline']);
+        final bDate = _parseDate(b['deadline']);
+        if (aDate == null && bDate == null) return 0;
+        if (aDate == null) return 1;
+        if (bDate == null) return -1;
+        return aDate.compareTo(bDate);
+      }
+      if (_sortBy == 'Priority') {
+        const rank = <String, int>{'High': 0, 'Medium': 1, 'Low': 2};
+        return (rank[a['priority']?.toString()] ?? 1)
+            .compareTo(rank[b['priority']?.toString()] ?? 1);
+      }
+      final aDate = _parseDate(a['applicationDate']);
+      final bDate = _parseDate(b['applicationDate']);
+      return (bDate ?? DateTime(1900)).compareTo(aDate ?? DateTime(1900));
+    });
+    return filtered;
+  }
+
+  int get _activeCount => _jobs.where((job) {
+        final status = job['status']?.toString() ?? 'Applied';
+        return status == 'Applied' ||
+            status == 'Shortlisted' ||
+            status == 'Interview';
+      }).length;
+
+  int get _dueSoonCount => _jobs.where((job) {
+        final days = _daysUntil(job['deadline']?.toString() ?? '');
+        return days != null && days >= 0 && days <= 7;
+      }).length;
+
+  int get _offerCount =>
+      _jobs.where((job) => job['status']?.toString() == 'Offered').length;
+
+  Color _statusColor(String status) {
+    switch (status) {
+      case 'Shortlisted':
+        return AppColors.royalBlue;
+      case 'Interview':
+        return AppColors.deepSeaTeal;
+      case 'Offered':
+        return AppColors.forestGreen;
+      case 'Rejected':
+        return AppColors.redError;
+      case 'Withdrawn':
+        return AppColors.slateGreyDark;
+      default:
+        return AppColors.deepPurple;
+    }
+  }
+
+  Color _priorityColor(String priority) {
+    switch (priority) {
+      case 'High':
+        return AppColors.redError;
+      case 'Low':
+        return AppColors.forestGreen;
+      default:
+        return AppColors.goldenrodYellow;
+    }
+  }
+
+  double _progressFor(String status) {
+    switch (status) {
+      case 'Shortlisted':
+        return 0.4;
+      case 'Interview':
+        return 0.65;
+      case 'Offered':
+      case 'Rejected':
+      case 'Withdrawn':
+        return 1;
+      default:
+        return 0.15;
+    }
+  }
+
+  void _openSearch() {
+    setState(() => _isSearchOpen = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _searchFocusNode.requestFocus();
+    });
+  }
+
+  void _closeSearch() {
+    _searchController.clear();
+    _searchFocusNode.unfocus();
+    setState(() {
+      _searchQuery = '';
+      _isSearchOpen = false;
+    });
+  }
+
+  Widget _buildAppBarSearchField() {
+    return SizedBox(
+      width: MediaQuery.of(context).size.width * 0.56,
+      child: TextField(
+        controller: _searchController,
+        focusNode: _searchFocusNode,
+        onChanged: (value) => setState(() => _searchQuery = value),
+        style: const TextStyle(
+          color: AppColors.darkGrey,
+          fontSize: 14,
+        ),
+        decoration: InputDecoration(
+          hintText: 'Search jobs…',
+          hintStyle: const TextStyle(
+            color: AppColors.mediumGrey,
+            fontSize: 13,
+          ),
+          prefixIcon: const Icon(
+            Icons.search_rounded,
+            color: AppColors.deepPurple,
+            size: 19,
+          ),
+          suffixIcon: _searchQuery.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Clear search',
+                  onPressed: () {
+                    _searchController.clear();
+                    setState(() => _searchQuery = '');
+                  },
+                  icon: const Icon(Icons.close, size: 17),
+                ),
+          isDense: true,
+          filled: true,
+          fillColor: Colors.white.withOpacity(0.72),
+          contentPadding: const EdgeInsets.symmetric(vertical: 7),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide.none,
+          ),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.lightBlueGrey,
-      appBar: CustomAppBar(title: 'Job Tracker'),
+      appBar: CustomAppBar(
+        title: 'Job Tracker',
+        centerTitle: !_isSearchOpen,
+        titleWidget: _isSearchOpen ? _buildAppBarSearchField() : null,
+        actions: [
+          IconButton(
+            tooltip: _isSearchOpen ? 'Close search' : 'Search jobs',
+            onPressed: _isSearchOpen ? _closeSearch : _openSearch,
+            icon: Icon(_isSearchOpen ? Icons.close : Icons.search_rounded),
+          ),
+          if (_jobs.isNotEmpty)
+            IconButton(
+              tooltip: 'Add a job',
+              onPressed: () => _showJobEditor(),
+              icon: const Icon(Icons.add_business_outlined),
+            ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton(
+        tooltip: 'Add job',
         backgroundColor: AppColors.deepPurple,
         foregroundColor: Colors.white,
-        onPressed: _showAddJobDialog,
+        onPressed: () => _showJobEditor(),
         child: const Icon(Icons.add),
       ),
-      body: _jobs.isEmpty
-          ? _buildEmptyState()
-          : ListView.builder(
-              padding: const EdgeInsets.all(16.0),
-              itemCount: _jobs.length,
-              itemBuilder: (context, index) {
-                final job = _jobs[index];
-                return _buildJobCard(job);
-              },
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : RefreshIndicator(
+              color: AppColors.deepPurple,
+              onRefresh: _loadJobs,
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  SliverToBoxAdapter(child: _buildOverview()),
+                  SliverToBoxAdapter(child: _buildControls()),
+                  _buildJobsSliver(),
+                  const SliverToBoxAdapter(child: SizedBox(height: 96)),
+                ],
+              ),
             ),
     );
   }
 
-  Widget _buildEmptyState() {
-    return Center(
+  Widget _buildOverview() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 5),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(
-            Icons.business_center_outlined,
-            size: 64,
-            color: AppColors.deepPurple.withOpacity(0.4),
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            'No jobs saved yet',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w800,
-              color: AppColors.darkGrey,
-            ),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'Add a job application or BD govt job requirement',
-            style: TextStyle(fontSize: 12, color: AppColors.lightGrey),
+          Row(
+            children: [
+              Expanded(
+                child: _buildMetric(
+                  value: _jobs.length.toString(),
+                  label: 'Total',
+                  icon: Icons.folder_copy_outlined,
+                  color: AppColors.deepPurple,
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: _buildMetric(
+                  value: _activeCount.toString(),
+                  label: 'Active',
+                  icon: Icons.trending_up_rounded,
+                  color: AppColors.royalBlue,
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: _buildMetric(
+                  value: _dueSoonCount.toString(),
+                  label: 'Due soon',
+                  icon: Icons.notifications_active_outlined,
+                  color: AppColors.coralSunset,
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: _buildMetric(
+                  value: _offerCount.toString(),
+                  label: 'Offers',
+                  icon: Icons.emoji_events_outlined,
+                  color: AppColors.forestGreen,
+                ),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
 
-  Widget _buildJobCard(Map<String, dynamic> job) {
-    final company = (job['company'] as String?) ?? '';
-    final position = (job['position'] as String?) ?? '';
-    final applicationDate = (job['applicationDate'] as String?) ?? '';
-    final notes = (job['notes'] as String?) ?? '';
-    final pdfBase64 = job['pdfBase64'] as String?;
-    final pdfName = (job['pdfName'] as String?) ?? 'Application form.pdf';
-
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
-      elevation: 4,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+  Widget _buildMetric({
+    required String value,
+    required String label,
+    required IconData icon,
+    required Color color,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: Colors.black.withOpacity(0.04)),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(12.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.business_center_outlined,
-                    color: AppColors.deepPurple, size: 22),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    company,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.darkGrey,
-                    ),
+      child: Column(
+        children: [
+          Icon(icon, color: color, size: 17),
+          const SizedBox(height: 3),
+          Text(
+            value,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: AppColors.darkGrey,
+            ),
+          ),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 9, color: AppColors.mediumGrey),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildControls() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              const Text(
+                'Filter:',
+                style: TextStyle(
+                  color: AppColors.mediumGrey,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _filterChip('All'),
+                      ..._statuses.map(_filterChip),
+                    ],
                   ),
                 ),
-              ],
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'Sort jobs',
+                initialValue: _sortBy,
+                onSelected: (value) => setState(() => _sortBy = value),
+                icon:
+                    const Icon(Icons.sort_rounded, color: AppColors.deepPurple),
+                itemBuilder: (context) => const [
+                  PopupMenuItem(
+                      value: 'Recent', child: Text('Recently applied')),
+                  PopupMenuItem(
+                      value: 'Deadline', child: Text('Nearest deadline')),
+                  PopupMenuItem(value: 'Priority', child: Text('Priority')),
+                  PopupMenuItem(value: 'Name', child: Text('Company name')),
+                ],
+              ),
+            ],
+          ),
+          if (_jobs.isNotEmpty)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Text(
+                  '${_visibleJobs.length} of ${_jobs.length} job${_jobs.length == 1 ? '' : 's'}',
+                  style: const TextStyle(
+                    color: AppColors.mediumGrey,
+                    fontSize: 11,
+                  ),
+                ),
+              ),
             ),
-            const SizedBox(height: 4),
-            Text(
-              position,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
+        ],
+      ),
+    );
+  }
+
+  Widget _filterChip(String status) {
+    final selected = _statusFilter == status;
+    final color = status == 'All' ? AppColors.deepPurple : _statusColor(status);
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: FilterChip(
+        label: Text(status),
+        selected: selected,
+        showCheckmark: false,
+        selectedColor: color.withOpacity(0.13),
+        side: BorderSide(
+          color: selected ? color : Colors.black.withOpacity(0.08),
+        ),
+        labelStyle: TextStyle(
+          color: selected ? color : AppColors.mediumGrey,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+        onSelected: (_) => setState(() => _statusFilter = status),
+        visualDensity: VisualDensity.compact,
+      ),
+    );
+  }
+
+  Widget _buildJobsSliver() {
+    if (_jobs.isEmpty) {
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: _buildEmptyState(),
+      );
+    }
+    if (_visibleJobs.isEmpty) {
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: _buildNoResultsState(),
+      );
+    }
+    return SliverList(
+      delegate: SliverChildBuilderDelegate(
+        (context, index) => Padding(
+          padding: EdgeInsets.fromLTRB(16, index == 0 ? 4 : 0, 16, 10),
+          child: _buildJobCard(_visibleJobs[index]),
+        ),
+        childCount: _visibleJobs.length,
+      ),
+    );
+  }
+
+  Widget _buildEmptyState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 92,
+              height: 92,
+              decoration: BoxDecoration(
+                color: AppColors.deepPurple.withOpacity(0.1),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.business_center_rounded,
+                size: 43,
                 color: AppColors.deepPurple,
               ),
             ),
-            if (applicationDate.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Text(
-                'Applied: $applicationDate',
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.darkGrey,
-                ),
+            const SizedBox(height: 18),
+            const Text(
+              'Build your opportunity board',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+                color: AppColors.darkGrey,
               ),
-            ],
-            if (notes.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(
-                notes,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Colors.grey.shade700,
-                ),
+            ),
+            const SizedBox(height: 7),
+            const Text(
+              'Keep applications, deadlines, preparation notes and PDFs in one calm place.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.45,
+                color: AppColors.mediumGrey,
               ),
-            ],
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                if (pdfBase64 != null) ...[
-                  Icon(Icons.picture_as_pdf_outlined,
-                      size: 16, color: AppColors.redError),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: Text(
-                      pdfName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.redError,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  TextButton(
-                    onPressed: () => _pickApplicationForm(job['id'] as String),
-                    child: const Text('Change'),
-                  ),
-                ] else
-                  TextButton(
-                    onPressed: () => _pickApplicationForm(job['id'] as String),
-                    child: const Text('Attach application form PDF'),
-                  ),
-                const Spacer(),
-                IconButton(
-                  icon: const Icon(Icons.delete_outline, color: AppColors.redError),
-                  onPressed: () => _deleteJob(job['id'] as String),
-                ),
-              ],
+            ),
+            const SizedBox(height: 18),
+            FilledButton.icon(
+              onPressed: () => _showJobEditor(),
+              icon: const Icon(Icons.add),
+              label: const Text('Add your first job'),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildNoResultsState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.search_off_rounded,
+                size: 48, color: AppColors.lightGrey),
+            const SizedBox(height: 12),
+            const Text(
+              'No matching jobs',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: AppColors.darkGrey,
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Try another keyword or choose a different status filter.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, color: AppColors.mediumGrey),
+            ),
+            const SizedBox(height: 14),
+            TextButton(
+              onPressed: () {
+                _searchController.clear();
+                setState(() {
+                  _searchQuery = '';
+                  _statusFilter = 'All';
+                });
+              },
+              child: const Text('Clear filters'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildJobCard(Map<String, dynamic> job) {
+    final company = job['company']?.toString() ?? '';
+    final position = job['position']?.toString() ?? '';
+    final applicationDate = job['applicationDate']?.toString() ?? '';
+    final deadline = job['deadline']?.toString() ?? '';
+    final location = job['location']?.toString() ?? '';
+    final websiteUrl = job['websiteUrl']?.toString() ?? '';
+    final notes = job['notes']?.toString() ?? '';
+    final status = job['status']?.toString() ?? 'Applied';
+    final priority = job['priority']?.toString() ?? 'Medium';
+    final attachments = _normaliseAttachments(job);
+    final days = _daysUntil(deadline);
+    final statusColor = _statusColor(status);
+    final priorityColor = _priorityColor(priority);
+    final hasAttachments = attachments.isNotEmpty;
+
+    return Card(
+      margin: EdgeInsets.zero,
+      elevation: 0,
+      color: AppColors.white,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: Colors.black.withOpacity(0.045)),
+      ),
+      child: InkWell(
+        onTap: () => _showJobEditor(existing: job),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 15, 12, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 43,
+                    height: 43,
+                    decoration: BoxDecoration(
+                      color: statusColor.withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Icon(Icons.business_center_outlined,
+                        color: statusColor),
+                  ),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          company,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            height: 1.2,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.darkGrey,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          position,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: statusColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: 'More actions',
+                    padding: EdgeInsets.zero,
+                    onSelected: (action) {
+                      if (action == 'edit') {
+                        _showJobEditor(existing: job);
+                      } else if (action == 'status') {
+                        _showStatusPicker(job);
+                      } else if (action == 'delete') {
+                        _confirmDelete(job);
+                      }
+                    },
+                    itemBuilder: (context) => const [
+                      PopupMenuItem(value: 'edit', child: Text('Edit details')),
+                      PopupMenuItem(
+                          value: 'status', child: Text('Change status')),
+                      PopupMenuItem(value: 'delete', child: Text('Delete job')),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 11),
+              Wrap(
+                spacing: 7,
+                runSpacing: 6,
+                children: [
+                  _tag(label: status, color: statusColor, icon: Icons.circle),
+                  _tag(
+                    label: '$priority priority',
+                    color: priorityColor,
+                    icon: Icons.flag_rounded,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 13),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: LinearProgressIndicator(
+                  value: _progressFor(status),
+                  minHeight: 5,
+                  backgroundColor: statusColor.withOpacity(0.1),
+                  valueColor: AlwaysStoppedAnimation<Color>(statusColor),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 14,
+                runSpacing: 7,
+                children: [
+                  if (applicationDate.isNotEmpty)
+                    _meta(Icons.event_available_outlined,
+                        _displayDate(applicationDate)),
+                  if (location.isNotEmpty)
+                    _meta(Icons.location_on_outlined, location),
+                  if (deadline.isNotEmpty)
+                    _meta(
+                      days != null && days < 0
+                          ? Icons.warning_amber_rounded
+                          : Icons.alarm_outlined,
+                      days == null
+                          ? _displayDate(deadline)
+                          : days < 0
+                              ? '${days.abs()}d overdue'
+                              : days == 0
+                                  ? 'Due today'
+                                  : 'Due in $days d',
+                      color: days != null && days <= 7
+                          ? (days < 0
+                              ? AppColors.redError
+                              : AppColors.coralSunset)
+                          : AppColors.mediumGrey,
+                    ),
+                ],
+              ),
+              if (notes.isNotEmpty) ...[
+                const SizedBox(height: 11),
+                Text(
+                  notes,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    height: 1.35,
+                    color: AppColors.mediumGrey,
+                  ),
+                ),
+              ],
+              if (websiteUrl.isNotEmpty) ...[
+                const SizedBox(height: 11),
+                InkWell(
+                  onTap: () => _openApplicationWebsite(websiteUrl),
+                  borderRadius: BorderRadius.circular(10),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.language_outlined,
+                          size: 17,
+                          color: AppColors.royalBlue,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            websiteUrl,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: AppColors.royalBlue,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              decoration: TextDecoration.underline,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        const Icon(
+                          Icons.open_in_new_rounded,
+                          size: 15,
+                          color: AppColors.royalBlue,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+              if (hasAttachments)
+                _buildAttachmentGrid(
+                  jobId: job['id'] as String,
+                  attachments: attachments,
+                )
+              else
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'No files attached yet',
+                    style: TextStyle(fontSize: 11, color: AppColors.lightGrey),
+                  ),
+                ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: () => _pickAttachments(job['id'] as String),
+                  icon: const Icon(Icons.attach_file, size: 17),
+                  label: Text(
+                    hasAttachments ? 'Add more files' : 'Attach PDF or images',
+                  ),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAttachmentGrid({
+    required String jobId,
+    required List<Map<String, dynamic>> attachments,
+  }) {
+    return SizedBox(
+      height: 114,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: attachments.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 9),
+        itemBuilder: (context, index) => _buildAttachmentTile(
+          jobId: jobId,
+          index: index,
+          attachment: attachments[index],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAttachmentTile({
+    required String jobId,
+    required int index,
+    required Map<String, dynamic> attachment,
+  }) {
+    final name = attachment['name']?.toString() ?? 'Attachment';
+    final extension = attachment['extension']?.toString() ?? '';
+    final color = _attachmentColor(extension);
+    return SizedBox(
+      width: 88,
+      child: Column(
+        children: [
+          SizedBox(
+            width: 84,
+            height: 84,
+            child: Stack(
+              children: [
+                Material(
+                  color: color.withOpacity(0.08),
+                  borderRadius: BorderRadius.circular(14),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => _openAttachment(attachment),
+                    child: _buildAttachmentThumbnail(attachment),
+                  ),
+                ),
+                Positioned(
+                  top: 4,
+                  right: 4,
+                  child: Material(
+                    color: Colors.black.withOpacity(0.56),
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () => _removeAttachment(jobId, index),
+                      child: const Padding(
+                        padding: EdgeInsets.all(4),
+                        child: Icon(Icons.close, size: 13, color: Colors.white),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 5,
+                  bottom: 5,
+                  child: IgnorePointer(
+                    child: Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: const BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.open_in_new_rounded,
+                        size: 12,
+                        color: AppColors.darkGrey,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: color,
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAttachmentThumbnail(Map<String, dynamic> attachment) {
+    final extension = attachment['extension']?.toString() ?? '';
+    final encoded = attachment['base64']?.toString() ?? '';
+    if (extension != 'pdf' && encoded.isNotEmpty) {
+      try {
+        return Image.memory(
+          base64Decode(encoded),
+          width: 84,
+          height: 84,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.medium,
+          errorBuilder: (_, __, ___) => _attachmentIconView(extension),
+        );
+      } catch (_) {
+        return _attachmentIconView(extension);
+      }
+    }
+    return _attachmentIconView(extension);
+  }
+
+  Widget _attachmentIconView(String extension) {
+    final color = _attachmentColor(extension);
+    return Center(
+      child: Icon(_attachmentIcon(extension), size: 34, color: color),
+    );
+  }
+
+  IconData _attachmentIcon(String extension) {
+    return extension == 'pdf'
+        ? Icons.picture_as_pdf_rounded
+        : Icons.image_outlined;
+  }
+
+  Color _attachmentColor(String extension) {
+    return extension == 'pdf' ? AppColors.redError : AppColors.royalBlue;
+  }
+
+  Widget _tag({required String label, required Color color, IconData? icon}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(30),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) Icon(icon, size: 8, color: color),
+          if (icon != null) const SizedBox(width: 5),
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _meta(IconData icon, String text,
+      {Color color = AppColors.mediumGrey}) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 15, color: color),
+        const SizedBox(width: 4),
+        Text(
+          text,
+          style: TextStyle(
+            color: color,
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
     );
   }
 }

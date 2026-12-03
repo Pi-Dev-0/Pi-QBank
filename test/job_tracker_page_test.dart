@@ -25,6 +25,7 @@ void main() {
     await tester.enterText(fields.at(1), 'Senior Officer');
     await tester.enterText(fields.at(2), '2026-02-01');
     await tester.enterText(fields.at(3), 'Govt job interview prep');
+    await tester.enterText(fields.at(6), 'https://example.com/apply');
     await tester.tap(find.text('Add'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -39,5 +40,6 @@ void main() {
     expect(saved['position'], 'Senior Officer');
     expect(saved['applicationDate'], '2026-02-01');
     expect(saved['notes'], 'Govt job interview prep');
+    expect(saved['websiteUrl'], 'https://example.com/apply');
   });
 }

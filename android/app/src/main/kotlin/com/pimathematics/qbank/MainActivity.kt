@@ -28,6 +28,8 @@ class MainActivity : FlutterActivity() {
     private var specialAccessKind: String? = null
     private var notificationPermissionResult: MethodChannel.Result? = null
     private var pendingNewspaperRequest: Map<String, String>? = null
+    private var pendingSharedText: String? = null
+    private var shareIntentChannel: MethodChannel? = null
     private val printWebViews = mutableListOf<WebView>()
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
@@ -35,6 +37,7 @@ class MainActivity : FlutterActivity() {
         // Capture newspaper request from the launch intent so onResume can
         // forward it to Flutter once the engine is ready.
         pendingNewspaperRequest = readNewspaperRequest(intent)
+        pendingSharedText = readSharedText(intent)
     }
 
     override fun onDestroy() {
@@ -48,6 +51,21 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        shareIntentChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.pi.mathematics/share_intent"
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "consumeSharedText" -> {
+                        val sharedText = pendingSharedText
+                        pendingSharedText = null
+                        result.success(sharedText)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "com.pi.mathematics/print_preview"
@@ -357,6 +375,10 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        readSharedText(intent)?.let { sharedText ->
+            pendingSharedText = sharedText
+            shareIntentChannel?.invokeMethod("sharedText", sharedText)
+        }
         val request = readNewspaperRequest(intent)
         if (request != null) {
             pendingNewspaperRequest = request
@@ -452,6 +474,15 @@ class MainActivity : FlutterActivity() {
         if (sourceIntent?.getBooleanExtra("open_study_routine", false) != true) return false
         sourceIntent.removeExtra("open_study_routine")
         return true
+    }
+
+    private fun readSharedText(sourceIntent: Intent?): String? {
+        sourceIntent ?: return null
+        if (sourceIntent.action != Intent.ACTION_SEND) return null
+        val mimeType = sourceIntent.type ?: return null
+        if (mimeType != "text/plain" && !mimeType.startsWith("text/")) return null
+        return sourceIntent.getStringExtra(Intent.EXTRA_TEXT)
+            ?.takeIf { it.isNotBlank() }
     }
 
 }

@@ -136,6 +136,7 @@ import 'pages/national_university/history_page.dart';
 import 'pages/national_university/islamic_studies_page.dart';
 import 'pages/pdf_reader_page.dart';
 import 'pages/tools_page.dart';
+import 'pages/job_tracker_page.dart';
 import 'pages/newspaper_page.dart';
 import 'pages/study_timer_report_page.dart';
 import 'pages/study_routine_page.dart';
@@ -374,6 +375,8 @@ class _MainScreenState extends State<MainScreen> {
       MethodChannel('com.pi.mathematics/study_timer_widget');
   static const MethodChannel _studyRoutineWidgetChannel =
       MethodChannel('com.pi.mathematics/study_routine');
+  static const MethodChannel _shareIntentChannel =
+      MethodChannel('com.pi.mathematics/share_intent');
   int _page = 2; // Start with Home (now at index 2) selected
 
   final List<Widget> _pages = [
@@ -432,7 +435,31 @@ class _MainScreenState extends State<MainScreen> {
         _openStudyRoutineFromWidget();
       }
     });
+    _shareIntentChannel.setMethodCallHandler((call) async {
+      if (call.method == 'sharedText' && call.arguments is String) {
+        final sharedText = call.arguments as String;
+        _openJobTrackerFromSharedText(sharedText);
+        try {
+          await _shareIntentChannel.invokeMethod<String>('consumeSharedText');
+        } on MissingPluginException {
+          // Shared intents are Android-only.
+        } on PlatformException {
+          // A missing shared message should not affect normal navigation.
+        }
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        final sharedText =
+            await _shareIntentChannel.invokeMethod<String>('consumeSharedText');
+        if (sharedText != null && sharedText.trim().isNotEmpty) {
+          _openJobTrackerFromSharedText(sharedText);
+        }
+      } on MissingPluginException {
+        // Incoming share intents are Android-only.
+      } on PlatformException {
+        // No pending shared message should not affect normal startup.
+      }
       try {
         final request = await _newspaperWidgetChannel
             .invokeMapMethod<String, String>('consumeNewspaperRequest');
@@ -509,6 +536,15 @@ class _MainScreenState extends State<MainScreen> {
     if (!mounted) return;
     Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => const StudyRoutinePage()),
+    );
+  }
+
+  void _openJobTrackerFromSharedText(String sharedText) {
+    if (!mounted || sharedText.trim().isEmpty) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => JobTrackerPage(initialSharedText: sharedText),
+      ),
     );
   }
 

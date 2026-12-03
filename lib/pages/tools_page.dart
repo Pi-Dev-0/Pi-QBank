@@ -91,7 +91,7 @@ class _ToolsPageState extends State<ToolsPage> {
       ),
       ToolItem(
         icon: Icons.newspaper_outlined,
-        title: 'News Paper',
+        title: 'News & Web',
         description: 'Read popular news channels',
         accentColor: Colors.red,
         onTap: () {
