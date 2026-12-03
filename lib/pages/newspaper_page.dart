@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_cef/webview_cef.dart' as cef;
 import 'package:pi_qbank/widgets/loading_widget.dart';
+import 'package:pi_qbank/services/english_bengali_translation_service.dart';
 
 class NewspaperPage extends StatefulWidget {
   final String name;
@@ -65,6 +66,10 @@ class _NewspaperPageState extends State<NewspaperPage>
   double _zoomLevel = 1.0;
   int _lastWheelZoomTimestamp = 0;
   List<String> _userRules = [];
+  late final EnglishBengaliTranslationService _translationService;
+  bool _translationDialogOpen = false;
+  String _lastTranslatedSelection = '';
+  DateTime? _lastTranslatedSelectionAt;
   late String _siteKey;
   late AnimationController _bannerAnimController;
   late Animation<double> _bannerAnim;
@@ -199,6 +204,7 @@ class _NewspaperPageState extends State<NewspaperPage>
       if (_isDarkMode) _applyDarkMode();
       if ((_zoomLevel - 1.0).abs() >= 0.001) _applyZoom();
       _injectZoomListeners();
+      _injectTranslationSelectionListener();
     });
   }
 
@@ -384,6 +390,115 @@ class _NewspaperPageState extends State<NewspaperPage>
     }
   }
 
+  // ─── Selection translation JavaScript ────────────────────────────────────
+  // The listener is intentionally debounced because mobile long-press and
+  // desktop drag selection both emit several selectionchange events.
+  static const String _translationSelectionJS = r'''
+  (function() {
+    if (window.__piTranslationSelectionAttached) return;
+    window.__piTranslationSelectionAttached = true;
+
+    var lastText = '';
+    var lastSentAt = 0;
+    var timer = null;
+
+    function sendSelection() {
+      var selection = window.getSelection ? window.getSelection() : null;
+      if (!selection || selection.isCollapsed) return;
+
+      var text = selection.toString().replace(/\s+/g, ' ').trim();
+      if (!text || text.length > 3000 || !/[A-Za-z]/.test(text)) return;
+
+      var node = selection.anchorNode;
+      var parent = node && node.parentElement;
+      if (parent && parent.closest &&
+          parent.closest('input, textarea, select, [contenteditable="true"]')) {
+        return;
+      }
+
+      var now = Date.now();
+      if (text === lastText && now - lastSentAt < 1500) return;
+      lastText = text;
+      lastSentAt = now;
+
+      try {
+        if (typeof NewspaperSelectionChannel === 'function') {
+          NewspaperSelectionChannel(text);
+        } else if (window.NewspaperSelectionChannel &&
+            typeof window.NewspaperSelectionChannel.postMessage === 'function') {
+          window.NewspaperSelectionChannel.postMessage(text);
+        }
+      } catch(e) {}
+    }
+
+    function scheduleSelection() {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(sendSelection, 450);
+    }
+
+    window.__piTranslateCurrentSelection = function() {
+      if (timer) clearTimeout(timer);
+      sendSelection();
+    };
+
+    document.addEventListener('selectionchange', scheduleSelection, true);
+    document.addEventListener('mouseup', scheduleSelection, true);
+    document.addEventListener('touchend', scheduleSelection, true);
+  })();
+  ''';
+
+  void _injectTranslationSelectionListener() {
+    if (!_hasController) return;
+    _runJavaScript(_translationSelectionJS);
+  }
+
+  void _translateCurrentSelection() {
+    if (!_hasController) return;
+    _runJavaScript(r'''
+      if (window.__piTranslateCurrentSelection) {
+        window.__piTranslateCurrentSelection();
+      }
+    ''');
+  }
+
+  void _onSelectedTextReceived(String text) {
+    final selection = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (!mounted ||
+        selection.isEmpty ||
+        !RegExp(r'[A-Za-z]').hasMatch(selection)) {
+      return;
+    }
+
+    final now = DateTime.now();
+    if (_translationDialogOpen) return;
+    if (selection == _lastTranslatedSelection &&
+        _lastTranslatedSelectionAt != null &&
+        now.difference(_lastTranslatedSelectionAt!) <
+            const Duration(milliseconds: 1500)) {
+      return;
+    }
+
+    _lastTranslatedSelection = selection;
+    _lastTranslatedSelectionAt = now;
+    unawaited(_showTranslationDialog(selection));
+  }
+
+  Future<void> _showTranslationDialog(String selection) async {
+    _translationDialogOpen = true;
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => _TranslationDialog(
+          sourceText: selection,
+          isDarkMode: _isDarkMode,
+          translate: _translationService.translate,
+        ),
+      );
+    } finally {
+      _translationDialogOpen = false;
+    }
+  }
+
   void _onPointerSignal(PointerSignalEvent event) {
     if (event is PointerScrollEvent) {
       if (HardwareKeyboard.instance.isControlPressed ||
@@ -439,7 +554,8 @@ class _NewspaperPageState extends State<NewspaperPage>
       return;
     }
 
-    const darkCss = 'html { filter: invert(1) hue-rotate(180deg) !important; background-color: #f3f3f3 !important; color-scheme: dark !important; } '
+    const darkCss =
+        'html { filter: invert(1) hue-rotate(180deg) !important; background-color: #f3f3f3 !important; color-scheme: dark !important; } '
         'img, video, canvas, iframe, [style*="background-image"] { filter: invert(1) hue-rotate(180deg) !important; } '
         '[style*="background-image"] img, [style*="background-image"] video, [style*="background-image"] canvas, iframe img { filter: none !important; }';
     final safeDarkCSS = json.encode(darkCss);
@@ -715,9 +831,8 @@ class _NewspaperPageState extends State<NewspaperPage>
                     : Colors.grey.shade100,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
-                  color: _isDarkMode
-                      ? Colors.grey.shade700
-                      : Colors.grey.shade300,
+                  color:
+                      _isDarkMode ? Colors.grey.shade700 : Colors.grey.shade300,
                 ),
               ),
               child: SelectableText(
@@ -731,8 +846,7 @@ class _NewspaperPageState extends State<NewspaperPage>
               ),
             ),
             const SizedBox(height: 10),
-            Text(
-                'This element will be hidden every time you visit this site.',
+            Text('This element will be hidden every time you visit this site.',
                 style: TextStyle(
                     fontSize: 13,
                     color: _isDarkMode ? Colors.grey.shade400 : Colors.grey)),
@@ -743,7 +857,8 @@ class _NewspaperPageState extends State<NewspaperPage>
             onPressed: () => Navigator.of(ctx).pop(false),
             child: Text(
               'Cancel',
-              style: TextStyle(color: _isDarkMode ? Colors.grey.shade300 : null),
+              style:
+                  TextStyle(color: _isDarkMode ? Colors.grey.shade300 : null),
             ),
           ),
           FilledButton.icon(
@@ -822,6 +937,7 @@ class _NewspaperPageState extends State<NewspaperPage>
   void initState() {
     super.initState();
     _siteKey = 'adblock_rules_${Uri.parse(widget.url).host}';
+    _translationService = EnglishBengaliTranslationService();
 
     _bannerAnimController = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 300));
@@ -844,6 +960,12 @@ class _NewspaperPageState extends State<NewspaperPage>
           'NewspaperZoomChannel',
           onMessageReceived: (JavaScriptMessage msg) {
             _handleZoomCommand(msg.message);
+          },
+        )
+        ..addJavaScriptChannel(
+          'NewspaperSelectionChannel',
+          onMessageReceived: (JavaScriptMessage msg) {
+            _onSelectedTextReceived(msg.message);
           },
         )
         ..setNavigationDelegate(
@@ -909,6 +1031,7 @@ class _NewspaperPageState extends State<NewspaperPage>
 
       if (_isDarkMode) _applyDarkMode();
       if ((_zoomLevel - 1.0).abs() >= 0.001) _applyZoom();
+      _injectTranslationSelectionListener();
 
       // Load persisted rules in background.
       _loadUserRules();
@@ -952,6 +1075,19 @@ class _NewspaperPageState extends State<NewspaperPage>
             _handleZoomCommand(value);
           },
         ),
+        cef.JavascriptChannel(
+          name: 'NewspaperSelectionChannel',
+          onMessageReceived: (cef.JavascriptMessage msg) {
+            var value = msg.message;
+            try {
+              final decoded = jsonDecode(value);
+              if (decoded is String) value = decoded;
+            } on FormatException {
+              // Already a bare string.
+            }
+            _onSelectedTextReceived(value);
+          },
+        ),
       });
     } catch (e) {
       debugPrint('Failed to set CEF JavaScript channels: $e');
@@ -969,6 +1105,7 @@ class _NewspaperPageState extends State<NewspaperPage>
   void dispose() {
     _loadingShowTimer?.cancel();
     _loadingHideTimer?.cancel();
+    _translationService.dispose();
     _bannerAnimController.dispose();
     _cefController?.dispose();
     super.dispose();
@@ -1003,8 +1140,7 @@ class _NewspaperPageState extends State<NewspaperPage>
                   const BorderRadius.horizontal(left: Radius.circular(20)),
               onTap: _zoomLevel <= _zoomLevels.first ? null : _zoomOut,
               child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 child: Icon(
                   Icons.remove_rounded,
                   size: 16,
@@ -1016,7 +1152,8 @@ class _NewspaperPageState extends State<NewspaperPage>
             ),
           ),
           PopupMenuButton<double>(
-            tooltip: 'Zoom level ($percent%) - Click to choose or reset (Ctrl 0)',
+            tooltip:
+                'Zoom level ($percent%) - Click to choose or reset (Ctrl 0)',
             initialValue: _zoomLevel,
             onSelected: _setZoom,
             padding: EdgeInsets.zero,
@@ -1074,8 +1211,7 @@ class _NewspaperPageState extends State<NewspaperPage>
                   const BorderRadius.horizontal(right: Radius.circular(20)),
               onTap: _zoomLevel >= _zoomLevels.last ? null : _zoomIn,
               child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 child: Icon(
                   Icons.add_rounded,
                   size: 16,
@@ -1102,6 +1238,14 @@ class _NewspaperPageState extends State<NewspaperPage>
         ),
       ),
       onPressed: _toggleDarkMode,
+    );
+  }
+
+  Widget _translationAction() {
+    return IconButton(
+      tooltip: 'Translate selected text to Bengali',
+      icon: const Icon(Icons.translate_rounded),
+      onPressed: _translateCurrentSelection,
     );
   }
 
@@ -1144,6 +1288,9 @@ class _NewspaperPageState extends State<NewspaperPage>
       icon: const Icon(Icons.more_vert_rounded),
       onSelected: (value) {
         switch (value) {
+          case 'translate_selection':
+            _translateCurrentSelection();
+            break;
           case 'reload':
             _reload();
             break;
@@ -1162,6 +1309,16 @@ class _NewspaperPageState extends State<NewspaperPage>
         }
       },
       itemBuilder: (context) => [
+        const PopupMenuItem<String>(
+          value: 'translate_selection',
+          child: Row(
+            children: [
+              Icon(Icons.translate_rounded, size: 20),
+              SizedBox(width: 12),
+              Text('Translate selected text'),
+            ],
+          ),
+        ),
         const PopupMenuItem<String>(
           value: 'reload',
           child: Row(
@@ -1229,7 +1386,8 @@ class _NewspaperPageState extends State<NewspaperPage>
           backgroundColor: _isDarkMode ? const Color(0xFF1E1E1E) : null,
           foregroundColor: _isDarkMode ? Colors.white : null,
           title: Text(widget.name,
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+              style:
+                  const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
           centerTitle: true,
           leading: IconButton(
             icon: const Icon(Icons.arrow_back),
@@ -1371,17 +1529,21 @@ class _NewspaperPageState extends State<NewspaperPage>
     final shortcuts = <ShortcutActivator, VoidCallback>{
       const SingleActivator(LogicalKeyboardKey.equal, control: true): _zoomIn,
       const SingleActivator(LogicalKeyboardKey.add, control: true): _zoomIn,
-      const SingleActivator(LogicalKeyboardKey.numpadAdd, control: true): _zoomIn,
+      const SingleActivator(LogicalKeyboardKey.numpadAdd, control: true):
+          _zoomIn,
       const SingleActivator(LogicalKeyboardKey.minus, control: true): _zoomOut,
-      const SingleActivator(LogicalKeyboardKey.numpadSubtract, control: true): _zoomOut,
-      const SingleActivator(LogicalKeyboardKey.digit0, control: true): _resetZoom,
-      const SingleActivator(LogicalKeyboardKey.numpad0, control: true): _resetZoom,
-
+      const SingleActivator(LogicalKeyboardKey.numpadSubtract, control: true):
+          _zoomOut,
+      const SingleActivator(LogicalKeyboardKey.digit0, control: true):
+          _resetZoom,
+      const SingleActivator(LogicalKeyboardKey.numpad0, control: true):
+          _resetZoom,
       const SingleActivator(LogicalKeyboardKey.equal, meta: true): _zoomIn,
       const SingleActivator(LogicalKeyboardKey.add, meta: true): _zoomIn,
       const SingleActivator(LogicalKeyboardKey.numpadAdd, meta: true): _zoomIn,
       const SingleActivator(LogicalKeyboardKey.minus, meta: true): _zoomOut,
-      const SingleActivator(LogicalKeyboardKey.numpadSubtract, meta: true): _zoomOut,
+      const SingleActivator(LogicalKeyboardKey.numpadSubtract, meta: true):
+          _zoomOut,
       const SingleActivator(LogicalKeyboardKey.digit0, meta: true): _resetZoom,
       const SingleActivator(LogicalKeyboardKey.numpad0, meta: true): _resetZoom,
     };
@@ -1414,7 +1576,8 @@ class _NewspaperPageState extends State<NewspaperPage>
                   widget.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+                  style: const TextStyle(
+                      fontSize: 17, fontWeight: FontWeight.w600),
                 ),
                 centerTitle: true,
                 leading: IconButton(
@@ -1426,12 +1589,14 @@ class _NewspaperPageState extends State<NewspaperPage>
                     ? [
                         IconButton(
                           tooltip: 'Previous page',
-                          icon: const Icon(Icons.chevron_left_rounded, size: 28),
+                          icon:
+                              const Icon(Icons.chevron_left_rounded, size: 28),
                           onPressed: _goBack,
                         ),
                         IconButton(
                           tooltip: 'Next page',
-                          icon: const Icon(Icons.chevron_right_rounded, size: 28),
+                          icon:
+                              const Icon(Icons.chevron_right_rounded, size: 28),
                           onPressed: _goForward,
                         ),
                         IconButton(
@@ -1441,6 +1606,7 @@ class _NewspaperPageState extends State<NewspaperPage>
                         ),
                         _zoomControlAction(),
                         _darkModeAction(),
+                        _translationAction(),
                         IconButton(
                           tooltip: 'Open in Browser',
                           icon: const Icon(Icons.open_in_browser),
@@ -1462,80 +1628,279 @@ class _NewspaperPageState extends State<NewspaperPage>
                         _moreMenuAction(),
                       ],
               ),
-        body: Stack(
-          children: [
-            if (_webController != null)
-              Positioned.fill(
-                child: WebViewWidget(controller: _webController!),
-              ),
-            if (_cefController != null)
-              Positioned.fill(
-                child: Container(
-                  color: _isDarkMode ? const Color(0xFF121212) : Colors.white,
-                  child: _cefController!.webviewWidget,
-                ),
-              ),
-            if (_isLoading)
-              _initialLoadDone
-                  ? const Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      child: LinearProgressIndicator(
-                        minHeight: 3,
-                        color: Colors.deepOrange,
+              body: Stack(
+                children: [
+                  if (_webController != null)
+                    Positioned.fill(
+                      child: WebViewWidget(controller: _webController!),
+                    ),
+                  if (_cefController != null)
+                    Positioned.fill(
+                      child: Container(
+                        color: _isDarkMode
+                            ? const Color(0xFF121212)
+                            : Colors.white,
+                        child: _cefController!.webviewWidget,
                       ),
-                    )
-                  : LoadingWidget(progress: _progress),
-            // Picker active banner
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: FadeTransition(
-                opacity: _bannerAnim,
-                child: SizeTransition(
-                  sizeFactor: _bannerAnim,
-                  axisAlignment: -1,
-                  child: Material(
-                    color: Colors.deepOrange.shade700,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 10),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.touch_app,
-                              color: Colors.white, size: 20),
-                          const SizedBox(width: 10),
-                          const Expanded(
-                            child: Text(
-                              'Tap any element to block it',
-                              style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 14),
+                    ),
+                  if (_isLoading)
+                    _initialLoadDone
+                        ? const Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            child: LinearProgressIndicator(
+                              minHeight: 3,
+                              color: Colors.deepOrange,
+                            ),
+                          )
+                        : LoadingWidget(progress: _progress),
+                  // Picker active banner
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: FadeTransition(
+                      opacity: _bannerAnim,
+                      child: SizeTransition(
+                        sizeFactor: _bannerAnim,
+                        axisAlignment: -1,
+                        child: Material(
+                          color: Colors.deepOrange.shade700,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 10),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.touch_app,
+                                    color: Colors.white, size: 20),
+                                const SizedBox(width: 10),
+                                const Expanded(
+                                  child: Text(
+                                    'Tap any element to block it',
+                                    style: TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 14),
+                                  ),
+                                ),
+                                GestureDetector(
+                                  onTap: _disablePicker,
+                                  child: const Icon(Icons.close,
+                                      color: Colors.white, size: 20),
+                                ),
+                              ],
                             ),
                           ),
-                          GestureDetector(
-                            onTap: _disablePicker,
-                            child: const Icon(Icons.close,
-                                color: Colors.white, size: 20),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TranslationDialog extends StatefulWidget {
+  const _TranslationDialog({
+    required this.sourceText,
+    required this.isDarkMode,
+    required this.translate,
+  });
+
+  final String sourceText;
+  final bool isDarkMode;
+  final Future<String> Function(String text) translate;
+
+  @override
+  State<_TranslationDialog> createState() => _TranslationDialogState();
+}
+
+class _TranslationDialogState extends State<_TranslationDialog> {
+  late Future<String> _translation;
+
+  @override
+  void initState() {
+    super.initState();
+    _translation = widget.translate(widget.sourceText);
+  }
+
+  void _retry() {
+    setState(() => _translation = widget.translate(widget.sourceText));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dialogColor = widget.isDarkMode ? const Color(0xFF1E1E1E) : null;
+    final primaryText = widget.isDarkMode ? Colors.white : Colors.black87;
+    final secondaryText =
+        widget.isDarkMode ? Colors.grey.shade400 : Colors.grey.shade700;
+
+    return AlertDialog(
+      backgroundColor: dialogColor,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: Row(
+        children: [
+          Icon(Icons.translate_rounded, color: Colors.deepOrange.shade700),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'English → বাংলা',
+              style: TextStyle(color: primaryText, fontSize: 18),
+            ),
+          ),
+        ],
+      ),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Selected text',
+                style: TextStyle(
+                  color: secondaryText,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
+              const SizedBox(height: 6),
+              _TranslationTextCard(
+                text: widget.sourceText,
+                isDarkMode: widget.isDarkMode,
+                italic: true,
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Bengali translation',
+                style: TextStyle(
+                  color: secondaryText,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 6),
+              FutureBuilder<String>(
+                future: _translation,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(18),
+                      decoration: _translationCardDecoration(widget.isDarkMode),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.deepOrange.shade700,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Text('Translating…',
+                              style: TextStyle(color: secondaryText)),
+                        ],
+                      ),
+                    );
+                  }
+
+                  if (snapshot.hasError) {
+                    return Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: _translationCardDecoration(widget.isDarkMode),
+                      child: Text(
+                        'Could not translate this selection. Check your internet connection and try again.',
+                        style: TextStyle(color: secondaryText, height: 1.4),
+                      ),
+                    );
+                  }
+
+                  return _TranslationTextCard(
+                    text: snapshot.data ?? '',
+                    isDarkMode: widget.isDarkMode,
+                    fontSize: 21,
+                  );
+                },
               ),
             ],
           ),
         ),
       ),
-    ),
-  ),
-);
+      actions: [
+        FutureBuilder<String>(
+          future: _translation,
+          builder: (context, snapshot) {
+            if (!snapshot.hasError) return const SizedBox.shrink();
+            return TextButton(
+              onPressed: _retry,
+              child: const Text('Try again'),
+            );
+          },
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(
+            'Close',
+            style: TextStyle(
+              color: widget.isDarkMode ? Colors.white70 : null,
+            ),
+          ),
+        ),
+      ],
+    );
   }
+}
+
+class _TranslationTextCard extends StatelessWidget {
+  const _TranslationTextCard({
+    required this.text,
+    required this.isDarkMode,
+    this.italic = false,
+    this.fontSize = 15,
+  });
+
+  final String text;
+  final bool isDarkMode;
+  final bool italic;
+  final double fontSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: _translationCardDecoration(isDarkMode),
+      child: SelectableText(
+        text,
+        style: TextStyle(
+          color: isDarkMode ? Colors.white : Colors.black87,
+          fontSize: fontSize,
+          fontStyle: italic ? FontStyle.italic : FontStyle.normal,
+          height: 1.45,
+        ),
+      ),
+    );
+  }
+}
+
+BoxDecoration _translationCardDecoration(bool isDarkMode) {
+  return BoxDecoration(
+    color: isDarkMode ? const Color(0xFF2A2A2A) : Colors.grey.shade100,
+    borderRadius: BorderRadius.circular(10),
+    border: Border.all(
+      color: isDarkMode ? Colors.grey.shade700 : Colors.grey.shade300,
+    ),
+  );
 }
 
 // ─── Ad Blocker Bottom Sheet Panel ───────────────────────────────────────────
@@ -1580,210 +1945,212 @@ class _AdBlockerPanel extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-              // Handle bar
-              Container(
-                margin: const EdgeInsets.only(top: 12, bottom: 4),
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: isDarkMode ? Colors.grey.shade700 : Colors.grey.shade300,
-                  borderRadius: BorderRadius.circular(4),
+                // Handle bar
+                Container(
+                  margin: const EdgeInsets.only(top: 12, bottom: 4),
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: isDarkMode
+                        ? Colors.grey.shade700
+                        : Colors.grey.shade300,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
                 ),
-              ),
-              // Header
-              Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: isDarkMode
-                            ? Colors.deepOrange.shade900.withOpacity(0.3)
-                            : Colors.deepOrange.shade50,
-                        borderRadius: BorderRadius.circular(10),
+                // Header
+                Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: isDarkMode
+                              ? Colors.deepOrange.shade900.withOpacity(0.3)
+                              : Colors.deepOrange.shade50,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(Icons.shield,
+                            color: Colors.deepOrange.shade700, size: 22),
                       ),
-                      child: Icon(Icons.shield,
-                          color: Colors.deepOrange.shade700, size: 22),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Ad Blocker',
+                                style: TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold,
+                                    color: titleColor)),
+                            Text('Block unwanted elements on this site',
+                                style:
+                                    TextStyle(fontSize: 12, color: subColor)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Divider(height: 1, color: dividerColor),
+                // Picker toggle
+                Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: onTogglePicker,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 14),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: isPickerActive
+                              ? [
+                                  Colors.deepOrange.shade600,
+                                  Colors.orange.shade500
+                                ]
+                              : isDarkMode
+                                  ? [
+                                      const Color(0xFF2A2A2A),
+                                      const Color(0xFF242424),
+                                    ]
+                                  : [Colors.grey.shade100, Colors.grey.shade50],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: isPickerActive
+                              ? Colors.deepOrange.shade400
+                              : isDarkMode
+                                  ? Colors.grey.shade700
+                                  : Colors.grey.shade200,
+                        ),
+                      ),
+                      child: Row(
                         children: [
-                          Text('Ad Blocker',
-                              style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                  color: titleColor)),
-                          Text('Block unwanted elements on this site',
-                              style: TextStyle(fontSize: 12, color: subColor)),
+                          Icon(
+                            isPickerActive ? Icons.touch_app : Icons.ads_click,
+                            color: isPickerActive
+                                ? Colors.white
+                                : Colors.deepOrange.shade700,
+                            size: 22,
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  isPickerActive
+                                      ? 'Picker Mode Active — tap to stop'
+                                      : 'Enable Element Picker',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 15,
+                                    color: isPickerActive
+                                        ? Colors.white
+                                        : titleColor,
+                                  ),
+                                ),
+                                Text(
+                                  isPickerActive
+                                      ? 'Now tap any element on the page'
+                                      : 'Tap to activate — then pick any element',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: isPickerActive
+                                        ? Colors.white70
+                                        : isDarkMode
+                                            ? Colors.grey.shade400
+                                            : Colors.grey.shade600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            isPickerActive
+                                ? Icons.stop_circle_outlined
+                                : Icons.play_circle_outline,
+                            color: isPickerActive
+                                ? Colors.white
+                                : Colors.deepOrange.shade700,
+                          ),
                         ],
                       ),
-                    ),
-                  ],
-                ),
-              ),
-              Divider(height: 1, color: dividerColor),
-              // Picker toggle
-              Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: onTogglePicker,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 14),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: isPickerActive
-                            ? [
-                                Colors.deepOrange.shade600,
-                                Colors.orange.shade500
-                              ]
-                            : isDarkMode
-                                ? [
-                                    const Color(0xFF2A2A2A),
-                                    const Color(0xFF242424),
-                                  ]
-                                : [Colors.grey.shade100, Colors.grey.shade50],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: isPickerActive
-                            ? Colors.deepOrange.shade400
-                            : isDarkMode
-                                ? Colors.grey.shade700
-                                : Colors.grey.shade200,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          isPickerActive ? Icons.touch_app : Icons.ads_click,
-                          color: isPickerActive
-                              ? Colors.white
-                              : Colors.deepOrange.shade700,
-                          size: 22,
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                isPickerActive
-                                    ? 'Picker Mode Active — tap to stop'
-                                    : 'Enable Element Picker',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 15,
-                                  color: isPickerActive
-                                      ? Colors.white
-                                      : titleColor,
-                                ),
-                              ),
-                              Text(
-                                isPickerActive
-                                    ? 'Now tap any element on the page'
-                                    : 'Tap to activate — then pick any element',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: isPickerActive
-                                      ? Colors.white70
-                                      : isDarkMode
-                                          ? Colors.grey.shade400
-                                          : Colors.grey.shade600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Icon(
-                          isPickerActive
-                              ? Icons.stop_circle_outlined
-                              : Icons.play_circle_outline,
-                          color: isPickerActive
-                              ? Colors.white
-                              : Colors.deepOrange.shade700,
-                        ),
-                      ],
                     ),
                   ),
                 ),
-              ),
-              // Rules header
-              Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Blocked Elements (${userRules.length})',
-                      style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 14,
-                          color: titleColor),
-                    ),
-                    if (userRules.isNotEmpty)
-                      TextButton.icon(
-                        onPressed: onClearAll,
-                        icon: const Icon(Icons.delete_sweep,
-                            size: 16, color: Colors.red),
-                        label: const Text('Clear All',
-                            style:
-                                TextStyle(color: Colors.red, fontSize: 13)),
-                        style: TextButton.styleFrom(
-                            minimumSize: Size.zero,
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 4)),
+                // Rules header
+                Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Blocked Elements (${userRules.length})',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 14,
+                            color: titleColor),
                       ),
-                  ],
+                      if (userRules.isNotEmpty)
+                        TextButton.icon(
+                          onPressed: onClearAll,
+                          icon: const Icon(Icons.delete_sweep,
+                              size: 16, color: Colors.red),
+                          label: const Text('Clear All',
+                              style:
+                                  TextStyle(color: Colors.red, fontSize: 13)),
+                          style: TextButton.styleFrom(
+                              minimumSize: Size.zero,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 4)),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-              Divider(height: 1, color: dividerColor),
-              // Rules list
-              userRules.isEmpty
-                  ? Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 32),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.block,
-                              size: 48,
-                              color: isDarkMode
-                                  ? Colors.grey.shade700
-                                  : Colors.grey.shade300),
-                          const SizedBox(height: 12),
-                          Text('No custom rules yet',
-                              style: TextStyle(
-                                  color: isDarkMode
-                                      ? Colors.grey.shade400
-                                      : Colors.grey.shade500,
-                                  fontSize: 15)),
-                          const SizedBox(height: 4),
-                          Text('Use the element picker to block ads',
-                              style: TextStyle(
-                                  color: isDarkMode
-                                      ? Colors.grey.shade600
-                                      : Colors.grey.shade400,
-                                  fontSize: 12)),
-                        ],
-                      ),
-                    )
-                  : ListView.separated(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 8),
+                Divider(height: 1, color: dividerColor),
+                // Rules list
+                userRules.isEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 32),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.block,
+                                size: 48,
+                                color: isDarkMode
+                                    ? Colors.grey.shade700
+                                    : Colors.grey.shade300),
+                            const SizedBox(height: 12),
+                            Text('No custom rules yet',
+                                style: TextStyle(
+                                    color: isDarkMode
+                                        ? Colors.grey.shade400
+                                        : Colors.grey.shade500,
+                                    fontSize: 15)),
+                            const SizedBox(height: 4),
+                            Text('Use the element picker to block ads',
+                                style: TextStyle(
+                                    color: isDarkMode
+                                        ? Colors.grey.shade600
+                                        : Colors.grey.shade400,
+                                    fontSize: 12)),
+                          ],
+                        ),
+                      )
+                    : ListView.separated(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 8),
                         itemCount: userRules.length,
-                        separatorBuilder: (_, __) =>
-                            const SizedBox(height: 6),
+                        separatorBuilder: (_, __) => const SizedBox(height: 6),
                         itemBuilder: (_, i) {
                           final rule = userRules[i];
                           return Container(
@@ -1825,8 +2192,7 @@ class _AdBlockerPanel extends StatelessWidget {
                                   child: Padding(
                                     padding: const EdgeInsets.only(left: 8),
                                     child: Icon(Icons.remove_circle_outline,
-                                        size: 20,
-                                        color: Colors.red.shade400),
+                                        size: 20, color: Colors.red.shade400),
                                   ),
                                 ),
                               ],
@@ -1834,8 +2200,8 @@ class _AdBlockerPanel extends StatelessWidget {
                           );
                         },
                       ),
-              SizedBox(height: MediaQuery.of(context).padding.bottom + 8),
-            ],
+                SizedBox(height: MediaQuery.of(context).padding.bottom + 8),
+              ],
             ),
           ),
         );
