@@ -214,6 +214,7 @@ class _BookLibraryViewState extends State<BookLibraryView> {
         title: widget.title,
         centerTitle: !_searchOpen,
         showNotification: false,
+        leading: _buildBackButton(),
         titleWidget: _searchOpen ? _buildAppBarSearch() : null,
         actions: _buildAppBarActions(),
       ),
@@ -270,6 +271,18 @@ class _BookLibraryViewState extends State<BookLibraryView> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget? _buildBackButton() {
+    if (!Navigator.of(context).canPop()) return null;
+    return IconButton(
+      icon: const Icon(Icons.arrow_back_rounded),
+      tooltip: 'Back',
+      onPressed: () {
+        final navigator = Navigator.of(context);
+        if (navigator.canPop()) navigator.pop();
+      },
     );
   }
 

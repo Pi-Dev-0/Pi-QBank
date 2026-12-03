@@ -44,6 +44,45 @@ Thanks!''';
     });
   });
 
+  test('HTML space entities and line continuations are cleaned', () {
+    const raw = r'''{\
+&#x20; "topic": "বিবিধ গণিত",\
+&#x20; "questions": [{"question":"Q?","options":{"1":"A","2":"B","3":"C","4":"D"},"correct_answer":"1"}]\
+}''';
+
+    final parsed = parseTest(raw, TestType.mcq);
+    expect(parsed.length, 1);
+    expect(parsed.topic, 'বিবিধ গণিত');
+  });
+
+  test('unescaped LaTeX backslashes are repaired before decoding', () {
+    const raw = r'''{"topic":"Geometry","questions":[{"question":"$\pi r^2$?","options":{"1":"$\pi$","2":"$2\pi$","3":"$\frac{1}{2}\pi$","4":"$4\pi$"},"correct_answer":"1"}]}''';
+
+    final parsed = parseTest(raw, TestType.mcq);
+    expect(parsed.length, 1);
+    expect(parsed.questions.first['options']['1'], r'$\pi$');
+    expect(
+      sanitizeJsonStringEscapes(r'"line\nquote \" yes"'),
+      r'"line\nquote \" yes"',
+    );
+    expect(sanitizeJsonStringEscapes(r'"$\pi$"'), r'"$\\pi$"');
+  });
+
+  test('JSON syntax errors expose an offset in the pasted text', () {
+    final raw = 'Here is the JSON:\n{"topic":"T","questions":[ ,]}';
+
+    expect(
+      () => parseTest(raw, TestType.mcq),
+      throwsA(
+        isA<TestFormatException>().having(
+          (error) => error.offset,
+          'offset',
+          isNotNull,
+        ),
+      ),
+    );
+  });
+
   group('normalizeMcqQuestion', () {
     test('converts A-D keys and a letter answer to numeric keys', () {
       final q = normalizeMcqQuestion({
@@ -309,6 +348,27 @@ Thanks!''';
 
       expect(bangla, contains('"label": "ক"'));
       expect(english, contains('"label": "a"'));
+    });
+
+    test('math safety directions are included by default and can be disabled',
+        () {
+      final withMath = buildTestInstruction(
+        type: TestType.mcq,
+        language: 'English',
+        count: 5,
+      );
+      final withoutMath = buildTestInstruction(
+        type: TestType.mcq,
+        language: 'English',
+        count: 5,
+        mathFocused: false,
+      );
+
+      expect(withMath, contains('MATHEMATICAL ACCURACY RULES'));
+      expect(withMath, contains('MATH MCQ SELF-CHECK'));
+      expect(withMath, contains('correct_answer'));
+      expect(withoutMath, isNot(contains('MATHEMATICAL ACCURACY RULES')));
+      expect(withoutMath, isNot(contains('MATH MCQ SELF-CHECK')));
     });
   });
 

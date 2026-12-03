@@ -129,6 +129,29 @@ class _FakeResponse implements HttpClientResponse {
   dynamic noSuchMethod(Invocation invocation) => null;
 }
 
+class _Host extends StatefulWidget {
+  const _Host();
+
+  @override
+  State<_Host> createState() => _HostState();
+}
+
+class _HostState extends State<_Host> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const GuideBookPage()),
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      const Scaffold(body: Center(child: Text('Home screen')));
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
   tearDown(() => HttpOverrides.global = null);
@@ -207,5 +230,18 @@ void main() {
     await pumpPage(tester, const GuideBookPage(), statusCode: 500);
 
     expect(find.text('Connection Error'), findsOneWidget);
+  });
+
+  testWidgets('guide page back button returns to the previous screen',
+      (tester) async {
+    await pumpPage(tester, const _Host());
+
+    expect(find.text('Class1'), findsWidgets);
+    expect(find.byTooltip('Back'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Home screen'), findsOneWidget);
   });
 }

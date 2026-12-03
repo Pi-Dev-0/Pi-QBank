@@ -30,6 +30,7 @@ class JsonToTestMakerPage extends StatefulWidget {
 class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
     with SingleTickerProviderStateMixin {
   final TextEditingController _jsonController = TextEditingController();
+  final FocusNode _jsonFocusNode = FocusNode();
   final TextEditingController _countController =
       TextEditingController(text: '10');
   final TextEditingController _durationController =
@@ -50,6 +51,12 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
   bool _isSaving = false;
   bool _isUploading = false;
   bool _isPickingImages = false;
+  bool _mathFocused = true;
+
+  ({bool valid, String message, int count, int? offset}) _jsonStatusValue =
+      (valid: false, message: 'Paste JSON to continue', count: 0, offset: null);
+  TextRange? _errorRange;
+  String? _errorLocation;
 
   late AnimationController _animationController;
   late Animation<double> _fadeAnimation;
@@ -92,11 +99,13 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
       curve: Curves.easeOutBack,
     ));
     _animationController.forward();
+    _refreshJsonStatus();
   }
 
   @override
   void dispose() {
     _animationController.dispose();
+    _jsonFocusNode.dispose();
     _jsonController.dispose();
     _countController.dispose();
     _durationController.dispose();
@@ -109,6 +118,7 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
       type: _testType,
       language: _selectedLanguage,
       count: _questionCount,
+      mathFocused: _mathFocused,
     );
   }
 
@@ -132,14 +142,16 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
           text: pretty,
           selection: TextSelection.collapsed(offset: pretty.length),
         );
-        if (mounted) setState(() {});
       }
+      _refreshJsonStatus();
 
       return test;
     } on TestFormatException catch (e) {
+      _refreshJsonStatus(highlight: true);
       if (showErrors) _showError(e.message);
       return null;
     } catch (_) {
+      _refreshJsonStatus(highlight: true);
       if (showErrors) {
         _showError('Failed to parse JSON. Please check the format.');
       }
@@ -147,10 +159,16 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
     }
   }
 
-  ({bool valid, String message, int count}) _jsonStatus() {
+  ({bool valid, String message, int count, int? offset})
+      _computeJsonStatus() {
     final raw = _jsonController.text.trim();
     if (raw.isEmpty) {
-      return (valid: false, message: 'Paste JSON to continue', count: 0);
+      return (
+        valid: false,
+        message: 'Paste JSON to continue',
+        count: 0,
+        offset: null
+      );
     }
 
     try {
@@ -160,12 +178,97 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
         valid: true,
         message: 'Valid JSON · $count question${count == 1 ? '' : 's'}',
         count: count,
+        offset: null,
       );
     } on TestFormatException catch (e) {
-      return (valid: false, message: e.message, count: 0);
+      return (valid: false, message: e.message, count: 0, offset: e.offset);
     } catch (_) {
-      return (valid: false, message: 'Invalid JSON', count: 0);
+      return (
+        valid: false,
+        message: 'Invalid JSON',
+        count: 0,
+        offset: null
+      );
     }
+  }
+
+  /// Revalidates the editor and remembers where the error should be marked.
+  void _refreshJsonStatus({bool highlight = false}) {
+    final status = _computeJsonStatus();
+    final text = _jsonController.text;
+    TextRange? range;
+    String? location;
+
+    if (!status.valid && text.trim().isNotEmpty) {
+      final offset = _locateError(text, status.message, status.offset);
+      if (offset != null) {
+        final start = offset.clamp(0, text.length);
+        final end = (start + _highlightLength(text, start)).clamp(start, text.length);
+        range = TextRange(start: start, end: end);
+        final line = text.substring(0, start).split('\n');
+        location = 'line ${line.length}, column ${line.last.length + 1}';
+      }
+    }
+
+    if (mounted) {
+      setState(() {
+        _jsonStatusValue = status;
+        _errorRange = range;
+        _errorLocation = location;
+      });
+    } else {
+      _jsonStatusValue = status;
+      _errorRange = range;
+      _errorLocation = location;
+    }
+
+    if (highlight) _highlightError();
+  }
+
+  /// Best-effort mapping from a validation message to a character position.
+  int? _locateError(String text, String message, int? reportedOffset) {
+    if (reportedOffset != null) return reportedOffset;
+    final lower = message.toLowerCase();
+
+    if (lower.contains('questions')) {
+      final index = text.indexOf('"questions"');
+      if (index >= 0) return index;
+    }
+
+    final numbered = RegExp(r'question\s+(\d+)').firstMatch(message);
+    if (numbered != null) {
+      final index = int.tryParse(numbered.group(1) ?? '') ?? 0;
+      final occurrences = RegExp(r'"(?:question|stem)"').allMatches(text).toList();
+      if (index > 0 && index <= occurrences.length) {
+        return occurrences[index - 1].start;
+      }
+    }
+
+    if (lower.contains('object') || lower.contains('json')) {
+      final index = text.indexOf('{');
+      if (index >= 0) return index;
+    }
+    return null;
+  }
+
+  int _highlightLength(String text, int start) {
+    if (start >= text.length) return 1;
+    if (text[start] == '"') {
+      final closing = text.indexOf('"', start + 1);
+      if (closing > start) return closing - start + 1;
+    }
+    return 3;
+  }
+
+  void _highlightError() {
+    final range = _errorRange;
+    if (range == null || !mounted) return;
+    _jsonFocusNode.requestFocus();
+    _jsonController.selection = TextSelection(
+      baseOffset: range.start,
+      extentOffset: range.end,
+      isDirectional: true,
+    );
   }
 
   Future<void> _pickImages() async {
@@ -379,7 +482,7 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
         text: text,
         selection: TextSelection.collapsed(offset: text.length),
       );
-      setState(() {});
+      _refreshJsonStatus(highlight: true);
       _showInfo('Text pasted from clipboard.');
     } catch (_) {
       if (mounted) _showError('Could not read the clipboard.');
@@ -391,7 +494,7 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
     if (previous.isEmpty) return;
 
     _jsonController.clear();
-    setState(() {});
+    _refreshJsonStatus();
 
     final messenger = ScaffoldMessenger.of(context);
     messenger
@@ -403,7 +506,7 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
             label: 'Undo',
             onPressed: () {
               _jsonController.text = previous;
-              setState(() {});
+              _refreshJsonStatus();
             },
           ),
         ),
@@ -1062,7 +1165,26 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
               setState(() => _selectedLanguage = value);
             },
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
+          CheckboxListTile(
+            value: _mathFocused,
+            onChanged: (value) =>
+                setState(() => _mathFocused = value ?? false),
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            activeColor: Colors.teal.shade700,
+            secondary: Icon(Icons.functions_outlined,
+                color: Colors.teal.shade600, size: 19),
+            title: const Text(
+              'Math safety checks',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+            ),
+            subtitle: const Text(
+              'Adds notation, unit and calculation directions for math MCQs.',
+              style: TextStyle(fontSize: 11.5),
+            ),
+          ),
+          const SizedBox(height: 6),
           Row(
             children: [
               Expanded(
@@ -1446,7 +1568,8 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
   }
 
   Widget _buildInputSection() {
-    final status = _jsonStatus();
+    final status = _jsonStatusValue;
+    final invalid = !status.valid && _jsonController.text.trim().isNotEmpty;
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -1458,28 +1581,36 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
           const SizedBox(height: 10),
           TextField(
             controller: _jsonController,
+            focusNode: _jsonFocusNode,
             minLines: 4,
             maxLines: 8,
             keyboardType: TextInputType.multiline,
             textInputAction: TextInputAction.newline,
             autocorrect: false,
             enableSuggestions: false,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => _refreshJsonStatus(),
             decoration: InputDecoration(
               hintText: 'Paste the JSON response here...',
-              fillColor: Colors.grey.shade50,
+              fillColor: invalid ? Colors.red.shade50 : Colors.grey.shade50,
               filled: true,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(11),
-                borderSide: BorderSide(color: Colors.grey.shade300),
+                borderSide: BorderSide(
+                  color: invalid ? Colors.red.shade400 : Colors.grey.shade300,
+                ),
               ),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(11),
-                borderSide: BorderSide(color: Colors.grey.shade300),
+                borderSide: BorderSide(
+                  color: invalid ? Colors.red.shade400 : Colors.grey.shade300,
+                ),
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(11),
-                borderSide: BorderSide(color: Colors.teal.shade400, width: 2),
+                borderSide: BorderSide(
+                  color: invalid ? Colors.red.shade600 : Colors.teal.shade400,
+                  width: 2,
+                ),
               ),
             ),
             style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5),
@@ -1523,7 +1654,8 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
     );
   }
 
-  Widget _buildJsonStatus(({bool valid, String message, int count}) status) {
+  Widget _buildJsonStatus(
+      ({bool valid, String message, int count, int? offset}) status) {
     final raw = _jsonController.text.trim();
     if (raw.isEmpty) {
       return Text(
@@ -1543,10 +1675,13 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
         : mismatch
             ? Icons.info_outline
             : Icons.check_circle_outline;
-    final message = mismatch
+    var message = mismatch
         ? 'Valid JSON · ${status.count} questions '
             '(you asked for $_questionCount)'
         : status.message;
+    if (!status.valid && _errorLocation != null) {
+      message = '$message · $_errorLocation';
+    }
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1561,6 +1696,18 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
             style: TextStyle(fontSize: 12, color: color),
           ),
         ),
+        if (!status.valid && _errorRange != null)
+          TextButton.icon(
+            onPressed: _highlightError,
+            icon: const Icon(Icons.highlight_outlined, size: 15),
+            label: const Text('Highlight',
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+            style: TextButton.styleFrom(
+              foregroundColor: Colors.red.shade700,
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+            ),
+          ),
       ],
     );
   }
