@@ -28,13 +28,14 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
   }
 
   List<Map<String, dynamic>> newsChannels = [];
+  List<Map<String, dynamic>> _customNewsChannels = [];
   bool _isLoading = true;
   String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
-    _loadFavorites().then((_) => _fetchNewsChannels());
+    _loadFavorites().then((_) => _loadCustomNews()).then((_) => _fetchNewsChannels());
   }
 
   Future<void> _fetchNewsChannels() async {
@@ -87,6 +88,114 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
         'favoriteNewspapers', _favoriteNewspapers.toList());
   }
 
+  Future<void> _loadCustomNews() async {
+    final raw = _prefs.getString('customNewspapers');
+    final loaded = <Map<String, dynamic>>[];
+    if (raw != null) {
+      try {
+        final decoded = json.decode(raw);
+        if (decoded is List) {
+          for (final entry in decoded) {
+            if (entry is Map && entry['url'] is String) {
+              loaded.add({
+                'name': (entry['name'] as String?) ?? 'Custom News',
+                'url': entry['url'] as String,
+                'favicon': _getFaviconUrl(entry['url'] as String),
+              });
+            }
+          }
+        }
+      } catch (_) {
+        // Ignore malformed custom news entries.
+      }
+    }
+    if (!mounted) return;
+    setState(() => _customNewsChannels = loaded);
+  }
+
+  Future<void> _saveCustomNews() async {
+    await _prefs.setString(
+        'customNewspapers', json.encode(_customNewsChannels));
+  }
+
+  void _addCustomNews(String name, String url) {
+    final isDuplicate = _customNewsChannels.any((c) => c['url'] == url);
+    if (isDuplicate) return;
+    setState(() {
+      _customNewsChannels = [
+        ..._customNewsChannels,
+        {'name': name, 'url': url, 'favicon': _getFaviconUrl(url)},
+      ];
+    });
+    _saveCustomNews();
+    _saveWidgetNewspapers();
+  }
+
+  Future<void> _showAddCustomNewsDialog() async {
+    final nameController = TextEditingController();
+    final urlController = TextEditingController();
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.white,
+        title: const Text('Add Custom News'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameController,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Name',
+                hintText: 'e.g. My Daily News',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: urlController,
+              keyboardType: TextInputType.url,
+              decoration: const InputDecoration(
+                labelText: 'RSS or website URL',
+                hintText: 'https://example.com/rss.xml',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final name = nameController.text.trim();
+              final urlText = urlController.text.trim();
+              final uri = Uri.tryParse(urlText);
+              final isValid = name.isNotEmpty &&
+                  uri != null &&
+                  (uri.scheme == 'http' || uri.scheme == 'https') &&
+                  uri.host.isNotEmpty;
+              if (!isValid) {
+                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                  const SnackBar(
+                      content: Text('Please enter a valid name and an http(s) URL.')),
+                );
+                return;
+              }
+              Navigator.pop(dialogContext, true);
+            },
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed ?? false) {
+      _addCustomNews(nameController.text.trim(), urlController.text.trim());
+    }
+  }
+
   Future<void> _saveWidgetNewspapers() async {
     final prefs = await SharedPreferences.getInstance();
     final oldChannels = <String, Map<String, dynamic>>{};
@@ -103,7 +212,12 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
       }
     }
 
-    final widgetChannels = await Future.wait(newsChannels.map((channel) async {
+    final allChannels = <Map<String, dynamic>>[
+      ...newsChannels,
+      ..._customNewsChannels.map((c) => Map<String, dynamic>.from(c)),
+    ];
+
+    final widgetChannels = await Future.wait(allChannels.map((channel) async {
       final url = channel['url'] as String;
       final existingIcon = oldChannels[url]?['iconBase64'] as String?;
       var iconBase64 = existingIcon;
@@ -142,11 +256,17 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
 
   @override
   Widget build(BuildContext context) {
-    // Separate favorite and non-favorite channels
+    // Separate favorite and non-favorite channels, combining server and
+    // user-added custom newspapers with favorites on top.
+    final List<Map<String, dynamic>> allChannels = [
+      ...newsChannels,
+      ..._customNewsChannels.map((c) => Map<String, dynamic>.from(c)),
+    ];
+
     final List<Map<String, dynamic>> favoriteChannels = [];
     final List<Map<String, dynamic>> nonFavoriteChannels = [];
 
-    for (var channel in newsChannels) {
+    for (var channel in allChannels) {
       if (_favoriteNewspapers.contains(channel['url']!)) {
         favoriteChannels.add(channel);
       } else {
@@ -162,7 +282,16 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
 
     return Scaffold(
       backgroundColor: AppColors.lightBlueGrey, // Softer background color
-      appBar: CustomAppBar(title: 'Select News Provider'),
+      appBar: CustomAppBar(
+        title: 'Select News Provider',
+        actions: [
+          IconButton(
+            tooltip: 'Add custom news',
+            icon: const Icon(Icons.add_rounded),
+            onPressed: () => _showAddCustomNewsDialog(),
+          ),
+        ],
+      ),
       body: _isLoading
           ? const LoadingWidget(loadingText: 'Loading Newspapers...')
           : _errorMessage != null

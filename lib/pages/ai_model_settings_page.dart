@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/ai_models_service.dart';
 import '../widgets/api_key_dialog.dart' as api_key_dialog;
 import '../widgets/custom_app_bar.dart';
+import '../widgets/loading_widget.dart';
 
 /// Settings for the AI provider, models and API credentials.
 ///
@@ -1125,19 +1126,7 @@ class _AIModelSettingsPageState extends State<AIModelSettingsPage>
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 16),
             child: Center(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                  SizedBox(width: 10),
-                  Text('Loading models…',
-                      style: TextStyle(fontSize: 11.5, color: _muted)),
-                ],
-              ),
+              child: LoadingWidget(loadingText: 'Loading models…'),
             ),
           )
         else ...[

@@ -17,6 +17,7 @@ import '../utils/math_rich_text.dart';
 import '../widgets/api_key_dialog.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/image_generation_loader.dart';
+import '../widgets/loading_widget.dart';
 import 'ai_model_settings_page.dart';
 import 'full_screen_image_page.dart';
 import 'personal_tone_setting_page.dart';
@@ -353,6 +354,35 @@ class _AIPageState extends State<AIPage>
     return activeId;
   }
 
+  /// A short list for the app bar quick model chip: the current model first,
+  /// then one from each other provider, so switching is a single tap.
+  List<AIModel> get _quickModels {
+    final textModels =
+        _availableModels.where((model) => model.supportsTextInput).toList();
+    if (textModels.isEmpty) return const <AIModel>[];
+
+    final selected = <AIModel>[];
+    final seen = <String>{};
+    final active = _activeModelId;
+    final current = textModels.firstWhere(
+      (model) => model.id == active,
+      orElse: () => textModels.first,
+    );
+
+    void add(AIModel model) {
+      if (seen.add(model.id) && selected.length < 4) selected.add(model);
+    }
+
+    add(current);
+    for (final model in textModels) {
+      if (model.provider != current.provider) add(model);
+    }
+    for (final model in textModels) {
+      add(model);
+    }
+    return selected;
+  }
+
   void _showModelSelector() {
     final isImage = _selectedImage != null;
     final currentModel = _activeModelId;
@@ -492,7 +522,7 @@ class _AIPageState extends State<AIPage>
                     ),
                     if (_modelsLoading)
                       const Expanded(
-                        child: Center(child: CircularProgressIndicator()),
+                        child: LoadingWidget(loadingText: 'Loading models…'),
                       )
                     else
                       Expanded(
@@ -1418,12 +1448,15 @@ class _AIPageState extends State<AIPage>
             _isShowingHistory = !_isShowingHistory;
           });
         },
+        quickModels: _quickModels,
         onActionSelected: (value) {
           switch (value) {
             case 'tone':
               _openPersonalTone();
             case 'models':
               _openModelSettings();
+            case 'all-models':
+              _showModelSelector();
             case 'api-key':
               showApiKeyDialog(context);
             case 'copy-chat':
@@ -1723,7 +1756,7 @@ class _AIPageState extends State<AIPage>
 
   Widget _buildHistoryView() {
     if (!_isHistoryLoaded) {
-      return const Center(child: CircularProgressIndicator());
+      return const LoadingWidget(loadingText: 'Loading chat history…');
     }
 
     final query = _historySearchController.text.trim().toLowerCase();
@@ -1999,66 +2032,6 @@ class _AIPageState extends State<AIPage>
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            children: [
-              Flexible(
-                child: InkWell(
-                  onTap: _showModelSelector,
-                  borderRadius: BorderRadius.circular(14),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 7,
-                          height: 7,
-                          decoration: BoxDecoration(
-                            color: _modelsLoading
-                                ? Colors.amber
-                                : _modelsError != null &&
-                                        _availableModels.isEmpty
-                                    ? Colors.redAccent
-                                    : _providerColor(_provider),
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 7),
-                        Flexible(
-                          child: Text(
-                            _modelsLoading
-                                ? 'Loading models…'
-                                : _activeModelDisplayName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF334155),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 3),
-                        const Icon(
-                          Icons.keyboard_arrow_down_rounded,
-                          size: 16,
-                          color: Color(0xFF64748B),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
           if (_selectedImage != null) ...[
             const SizedBox(height: 8),
             Container(
@@ -2279,6 +2252,7 @@ class _ChatTopBar extends StatelessWidget implements PreferredSizeWidget {
     required this.onNewChat,
     required this.onToggleHistory,
     required this.onActionSelected,
+    required this.quickModels,
   });
 
   final String title;
@@ -2290,6 +2264,7 @@ class _ChatTopBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback onNewChat;
   final VoidCallback onToggleHistory;
   final ValueChanged<String> onActionSelected;
+  final List<AIModel> quickModels;
 
   @override
   Size get preferredSize => const Size.fromHeight(60);
@@ -2352,34 +2327,51 @@ class _ChatTopBar extends StatelessWidget implements PreferredSizeWidget {
                         letterSpacing: -0.2,
                       ),
                     ),
-                    Row(
-                      children: [
-                        if (isLoading)
-                          const Padding(
-                            padding: EdgeInsets.only(right: 5),
-                            child: SizedBox(
-                              width: 10,
-                              height: 10,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 1.8,
-                                color: Color(0xFF4F46E5),
+                    if (!isShowingHistory && quickModels.isNotEmpty)
+                      Container(
+                        key: const ValueKey<String>('quick-model-chip'),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (isLoading)
+                              const Padding(
+                                padding: EdgeInsets.only(right: 5),
+                                child: SizedBox(
+                                  width: 10,
+                                  height: 10,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 1.8,
+                                    color: Color(0xFF4F46E5),
+                                  ),
+                                ),
+                              ),
+                            const Icon(Icons.auto_awesome_rounded,
+                                size: 11, color: Color(0xFF4F46E5)),
+                            const SizedBox(width: 5),
+                            Flexible(
+                              child: Text(
+                                subtitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF4F46E5),
+                                ),
                               ),
                             ),
-                          ),
-                        Flexible(
-                          child: Text(
-                            subtitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF64748B),
-                            ),
-                          ),
+                            const Icon(Icons.keyboard_arrow_down_rounded,
+                                size: 13, color: Color(0xFF4F46E5)),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
                   ],
                 ),
               ),

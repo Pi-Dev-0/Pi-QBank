@@ -6,6 +6,7 @@ import 'package:pi_qbank/pages/newspaper_list_page.dart';
 import 'package:pi_qbank/pages/notes_remainder_page.dart';
 import 'package:pi_qbank/pages/educational_links_page.dart';
 import 'package:pi_qbank/pages/pdf_reader_page.dart';
+import 'package:pi_qbank/pages/job_tracker_page.dart';
 import '../widgets/app_drawer.dart';
 import 'package:pi_qbank/pages/reading_progress_page.dart';
 import 'package:pi_qbank/pages/study_routine_page.dart';
@@ -98,6 +99,20 @@ class _ToolsPageState extends State<ToolsPage> {
             context,
             MaterialPageRoute(
               builder: (context) => const NewspaperListPage(),
+            ),
+          );
+        },
+      ),
+      ToolItem(
+        icon: Icons.business_center_outlined,
+        title: 'Jobs',
+        description: 'Save job applications and BD govt job requirements',
+        accentColor: Colors.teal,
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => const JobTrackerPage(),
             ),
           );
         },

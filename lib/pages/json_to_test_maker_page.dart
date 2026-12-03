@@ -1142,28 +1142,37 @@ class _JsonToTestMakerPageState extends State<JsonToTestMakerPage>
             Icons.tune_outlined,
           ),
           const SizedBox(height: 10),
-          _buildDropdown(
-            label: 'Test Type',
-            icon: Icons.quiz_outlined,
-            value: _selectedTestType,
-            items: TestType.values
-                .map((type) => type.label)
-                .toList(growable: false),
-            onChanged: (value) {
-              if (value == null) return;
-              setState(() => _selectedTestType = value);
-            },
-          ),
-          const SizedBox(height: 10),
-          _buildDropdown(
-            label: 'Language',
-            icon: Icons.language_outlined,
-            value: _selectedLanguage,
-            items: const ['বাংলা', 'English'],
-            onChanged: (value) {
-              if (value == null) return;
-              setState(() => _selectedLanguage = value);
-            },
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _buildDropdown(
+                  label: 'Test Type',
+                  icon: Icons.quiz_outlined,
+                  value: _selectedTestType,
+                  items: TestType.values
+                      .map((type) => type.label)
+                      .toList(growable: false),
+                  onChanged: (value) {
+                    if (value == null) return;
+                    setState(() => _selectedTestType = value);
+                  },
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _buildDropdown(
+                  label: 'Language',
+                  icon: Icons.language_outlined,
+                  value: _selectedLanguage,
+                  items: const ['বাংলা', 'English'],
+                  onChanged: (value) {
+                    if (value == null) return;
+                    setState(() => _selectedLanguage = value);
+                  },
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 6),
           CheckboxListTile(
