@@ -125,6 +125,14 @@ const Set<String> kTextCommands = {
   'operatorname'
 };
 
+/// Named math functions which should print as plain upright words instead of
+/// leaking their LaTeX (`\sin`, `\log`, `\det`, ...).
+const Set<String> kFunctionCommands = {
+  'sin', 'cos', 'tan', 'cot', 'sec', 'csc',
+  'arcsin', 'arccos', 'arctan', 'sinh', 'cosh', 'tanh',
+  'log', 'ln', 'lim', 'det', 'exp', 'gcd', 'lcm', 'mod', 'max', 'min',
+};
+
 /// Commands that are pure spacing.
 const Map<String, String> kSpacingCommands = {
   'quad': '   ',
@@ -282,6 +290,23 @@ List<MathSegment> parseMath(
             i = cursor;
           }
 
+        case 'begin':
+          final env = _readGroup(text, cursor);
+          if (env != null) {
+            final endToken = '\\end{${env.body}}';
+            final endIndex = text.indexOf(endToken, env.end);
+            if (endIndex >= 0) {
+              flush();
+              out.add(MathText(
+                _flattenMatrix(env.body, text.substring(env.end, endIndex)),
+              ));
+              i = endIndex + endToken.length;
+              continue;
+            }
+          }
+          buffer.write(text.substring(i, cursor));
+          i = cursor;
+
         case 'left':
         case 'right':
           // Purely a delimiter-sizing hint; the delimiter itself is the next
@@ -315,6 +340,10 @@ List<MathSegment> parseMath(
               buffer.write(text.substring(i, cursor));
               i = cursor;
             }
+          } else if (kFunctionCommands.contains(name)) {
+            flush();
+            out.add(MathText(name));
+            i = cursor;
           } else {
             final symbol = kLatexSymbols[name];
             if (symbol != null) {
@@ -352,6 +381,28 @@ List<MathSegment> parseMath(
     // write it without delimiters.
     if ((c == '^' || c == '_') && i + 1 < text.length) {
       final next = text[i + 1];
+
+      // `^\circ`, `^\pi`, ... : a single-symbol command used as a power.
+      if (c == '^' && next == '\\' && i + 2 < text.length) {
+        var cursor = i + 2;
+        var name = text[cursor];
+        if (_isLetter(name)) {
+          while (cursor < text.length && _isLetter(text[cursor])) {
+            cursor++;
+          }
+          name = text.substring(i + 2, cursor);
+        } else {
+          cursor++;
+        }
+        final symbol = kLatexSymbols[name];
+        if (symbol != null) {
+          flush();
+          out.add(MathScript(symbol, superscript: true, math: true));
+          i = cursor;
+          continue;
+        }
+      }
+
       final barePower = allowBareSuperscript &&
           c == '^' &&
           next != ' ' &&
@@ -415,6 +466,23 @@ String repairJsonLatexEscapes(String text) {
 bool _isLetter(String c) {
   final code = c.codeUnitAt(0);
   return (code >= 0x41 && code <= 0x5A) || (code >= 0x61 && code <= 0x7A);
+}
+
+/// Turns a simple LaTeX matrix environment into readable inline text.
+///
+/// Rich-text surfaces have no full TeX layout engine; showing `(2 k ; 3 6)`
+/// is far more useful than printing `\begin{pmatrix}` verbatim.
+String _flattenMatrix(String environment, String body) {
+  final bracketed = environment.startsWith('b');
+  final rows = body
+      .split(RegExp(r'\\\\'))
+      .map((row) => row.trim())
+      .where((row) => row.isNotEmpty)
+      .map((row) => row.split('&').map((cell) => cell.trim()).join('  '))
+      .toList();
+  final open = bracketed ? '[' : '(';
+  final close = bracketed ? ']' : ')';
+  return '$open ${rows.join(' ; ')} $close';
 }
 
 int _skipCommandSpaces(String text, int start) {

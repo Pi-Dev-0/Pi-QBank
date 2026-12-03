@@ -97,6 +97,20 @@ void main() {
       expect(latexToPlainText(r'\sqrt{2+3}'), '√(2+3)');
     });
 
+    test('function commands, degree powers and matrices are readable', () {
+      final trig = latexToPlainText(r'$2\cos^2(x) + 3\sin(x) = 1$');
+      expect(trig, contains('cos'));
+      expect(trig, contains('sin'));
+      expect(trig, isNot(contains(r'\cos')));
+
+      expect(latexToPlainText(r'$0^\circ \le x$'), contains('∘'));
+      expect(
+        latexToPlainText(
+            r'$\det \begin{pmatrix} 2 & k \\ 3 & 6 \end{pmatrix} = 0$'),
+        contains('( 2  k ; 3  6 )'),
+      );
+    });
+
     test('an unknown command stays visible instead of vanishing', () {
       expect(latexToPlainText(r'\notacommand x'), r'\notacommand x');
     });

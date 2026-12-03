@@ -156,15 +156,19 @@ Future<bool?> showDeleteConfirmationDialog({
                             children: [
                               Icon(
                                 confirmIcon,
-                                size: 20,
+                                size: 18,
                                 color: Colors.white,
                               ),
-                              const SizedBox(width: 8),
-                              Text(
-                                confirmLabel,
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w500,
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  confirmLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w500,
+                                  ),
                                 ),
                               ),
                             ],

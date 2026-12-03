@@ -141,6 +141,23 @@ void main() {
     await closePaper(tester);
   });
 
+  testWidgets('back uses the shared exit confirmation dialog', (tester) async {
+    await openPaper(tester, 1);
+
+    await tester.tap(find.byIcon(Icons.arrow_back_ios));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Exit Exam?'), findsOneWidget);
+    expect(find.text('Exit Exam'), findsOneWidget);
+    expect(find.text('Cancel'), findsOneWidget);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Question 1?'), findsOneWidget);
+
+    await closePaper(tester);
+  });
+
   testWidgets('the palette scrolls a far question into view', (tester) async {
     await openPaper(tester, 20);
 

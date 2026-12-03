@@ -9,6 +9,7 @@ import 'package:pi_qbank/services/test_result_service.dart'; // Import TestResul
 import 'package:pi_qbank/services/saved_test_service.dart'; // Import SavedTestService
 import 'package:pi_qbank/utils/math_rich_text.dart';
 import 'package:pi_qbank/utils/math_text.dart';
+import 'package:pi_qbank/widgets/delete_confirmation_dialog.dart';
 import 'package:pi_qbank/widgets/upload_test_button.dart';
 
 /// Deliberately small, page-local palette. Keeping the exam chrome in one
@@ -470,31 +471,14 @@ class _MCQTestPageState extends State<MCQTestPage>
   }
 
   Future<bool?> _showExitConfirmationDialog() async {
-    return showDialog<bool>(
+    if (!mounted) return null;
+    return showDeleteConfirmationDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-        title: const Text('Exit Exam?',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        content: const Text(
-            'Are you sure you want to exit? Your current progress will be lost.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red.shade600,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8)),
-            ),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Exit Exam'),
-          ),
-        ],
-      ),
+      title: 'Exit Exam?',
+      message: 'Your current progress will be lost. Are you sure you want to exit?',
+      confirmLabel: 'Exit Exam',
+      confirmIcon: Icons.exit_to_app_rounded,
+      confirmColor: _McqPalette.red,
     );
   }
 
