@@ -393,6 +393,9 @@ class _NewspaperPageState extends State<NewspaperPage>
   // ─── Selection translation JavaScript ────────────────────────────────────
   // The listener is intentionally debounced because mobile long-press and
   // desktop drag selection both emit several selectionchange events.
+  // Once a selection is captured it is cleared immediately: that closes the
+  // selection handles and dismisses the native menu (Copy / Select all /
+  // Share / Web search / Ask Gemini) so only the translation popup remains.
   static const String _translationSelectionJS = r'''
   (function() {
     if (window.__piTranslationSelectionAttached) return;
@@ -402,12 +405,31 @@ class _NewspaperPageState extends State<NewspaperPage>
     var lastSentAt = 0;
     var timer = null;
 
+    // Suppress the native context menu on long press / right click.
+    document.addEventListener('contextmenu', function(e) { e.preventDefault(); }, true);
+
+    // Suppress the iOS long-press callout menu (Copy / Look Up / Share...).
+    var styleId = 'pi-no-selection-callout';
+    if (!document.getElementById(styleId)) {
+      var style = document.createElement('style');
+      style.id = styleId;
+      style.innerHTML = '* { -webkit-touch-callout: none !important; }';
+      (document.head || document.documentElement).appendChild(style);
+    }
+
+    window.__piClearTextSelection = function() {
+      var selection = window.getSelection ? window.getSelection() : null;
+      if (selection && !selection.isCollapsed) {
+        try { selection.removeAllRanges(); } catch(e) {}
+      }
+    };
+
     function sendSelection() {
       var selection = window.getSelection ? window.getSelection() : null;
       if (!selection || selection.isCollapsed) return;
 
       var text = selection.toString().replace(/\s+/g, ' ').trim();
-      if (!text || text.length > 3000 || !/[A-Za-z]/.test(text)) return;
+      if (!text || text.length > 3000) return;
 
       var node = selection.anchorNode;
       var parent = node && node.parentElement;
@@ -416,10 +438,18 @@ class _NewspaperPageState extends State<NewspaperPage>
         return;
       }
 
+      var hasEnglish = /[A-Za-z]/.test(text);
+      var hasBengali = /[\u0980-\u09FF]/.test(text);
+      if (!hasEnglish && !hasBengali) return;
+
       var now = Date.now();
       if (text === lastText && now - lastSentAt < 1500) return;
       lastText = text;
       lastSentAt = now;
+
+      // Clear before posting so the selection toolbar never lingers after
+      // the translation popup opens.
+      window.__piClearTextSelection();
 
       try {
         if (typeof NewspaperSelectionChannel === 'function') {
@@ -461,11 +491,21 @@ class _NewspaperPageState extends State<NewspaperPage>
     ''');
   }
 
+  /// Clears the WebView selection so its native toolbar/menu closes. The JS
+  /// listener also does this when it captures a selection; this call covers
+  /// selections triggered from the app bar or overflow menu.
+  void _clearTextSelection() {
+    if (!_hasController) return;
+    _runJavaScript(r'''
+      if (window.__piClearTextSelection) window.__piClearTextSelection();
+    ''');
+  }
+
   void _onSelectedTextReceived(String text) {
     final selection = text.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (!mounted ||
         selection.isEmpty ||
-        !RegExp(r'[A-Za-z]').hasMatch(selection)) {
+        !RegExp(r'[A-Za-z\u0980-\u09FF]').hasMatch(selection)) {
       return;
     }
 
@@ -485,6 +525,7 @@ class _NewspaperPageState extends State<NewspaperPage>
 
   Future<void> _showTranslationDialog(String selection) async {
     _translationDialogOpen = true;
+    _clearTextSelection();
     try {
       await showDialog<void>(
         context: context,
@@ -1243,7 +1284,7 @@ class _NewspaperPageState extends State<NewspaperPage>
 
   Widget _translationAction() {
     return IconButton(
-      tooltip: 'Translate selected text to Bengali',
+      tooltip: 'Translate selected text (English ↔ বাংলা)',
       icon: const Icon(Icons.translate_rounded),
       onPressed: _translateCurrentSelection,
     );
@@ -1715,23 +1756,36 @@ class _TranslationDialog extends StatefulWidget {
 
   final String sourceText;
   final bool isDarkMode;
-  final Future<String> Function(String text) translate;
+  final TextTranslator translate;
 
   @override
   State<_TranslationDialog> createState() => _TranslationDialogState();
 }
 
 class _TranslationDialogState extends State<_TranslationDialog> {
+  late TranslationDirection _direction;
   late Future<String> _translation;
 
   @override
   void initState() {
     super.initState();
-    _translation = widget.translate(widget.sourceText);
+    _direction =
+        EnglishBengaliTranslationService.directionFor(widget.sourceText);
+    _translation = _translate();
+  }
+
+  Future<String> _translate() =>
+      widget.translate(widget.sourceText, direction: _direction);
+
+  void _swapDirection() {
+    setState(() {
+      _direction = _direction.reversed;
+      _translation = _translate();
+    });
   }
 
   void _retry() {
-    setState(() => _translation = widget.translate(widget.sourceText));
+    setState(() => _translation = _translate());
   }
 
   @override
@@ -1750,9 +1804,15 @@ class _TranslationDialogState extends State<_TranslationDialog> {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'English → বাংলা',
+              '${_direction.sourceLabel} → ${_direction.targetLabel}',
               style: TextStyle(color: primaryText, fontSize: 18),
             ),
+          ),
+          IconButton(
+            tooltip: 'Swap translation direction',
+            icon: const Icon(Icons.swap_horiz_rounded),
+            color: Colors.deepOrange.shade700,
+            onPressed: _swapDirection,
           ),
         ],
       ),
@@ -1779,7 +1839,7 @@ class _TranslationDialogState extends State<_TranslationDialog> {
               ),
               const SizedBox(height: 16),
               Text(
-                'Bengali translation',
+                '${_direction.targetLabel} translation',
                 style: TextStyle(
                   color: secondaryText,
                   fontSize: 12,
