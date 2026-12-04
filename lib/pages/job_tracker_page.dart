@@ -1210,52 +1210,55 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
 
   Widget _buildOverview() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 5),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: _buildMetric(
-                  value: _jobs.length.toString(),
-                  label: 'Total',
-                  icon: Icons.folder_copy_outlined,
-                  color: AppColors.deepPurple,
-                ),
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: _buildMetric(
-                  value: _activeCount.toString(),
-                  label: 'Active',
-                  icon: Icons.trending_up_rounded,
-                  color: AppColors.royalBlue,
-                ),
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: _buildMetric(
-                  value: _dueSoonCount.toString(),
-                  label: 'Due soon',
-                  icon: Icons.notifications_active_outlined,
-                  color: AppColors.coralSunset,
-                ),
-              ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: _buildMetric(
-                  value: _offerCount.toString(),
-                  label: 'Offers',
-                  icon: Icons.emoji_events_outlined,
-                  color: AppColors.forestGreen,
-                ),
-              ),
-            ],
-          ),
-        ],
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 4),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 2),
+        decoration: BoxDecoration(
+          color: AppColors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.black.withOpacity(0.045)),
+        ),
+        child: Row(
+          children: [
+            _buildMetric(
+              value: _jobs.length.toString(),
+              label: 'Total',
+              icon: Icons.folder_copy_outlined,
+              color: AppColors.deepPurple,
+            ),
+            _summaryDivider,
+            _buildMetric(
+              value: _activeCount.toString(),
+              label: 'Active',
+              icon: Icons.trending_up_rounded,
+              color: AppColors.royalBlue,
+            ),
+            _summaryDivider,
+            _buildMetric(
+              value: _dueSoonCount.toString(),
+              label: 'Due soon',
+              icon: Icons.notifications_active_outlined,
+              color: AppColors.coralSunset,
+            ),
+            _summaryDivider,
+            _buildMetric(
+              value: _offerCount.toString(),
+              label: 'Offers',
+              icon: Icons.emoji_events_outlined,
+              color: AppColors.forestGreen,
+            ),
+          ],
+        ),
       ),
     );
   }
+
+  Widget get _summaryDivider => const VerticalDivider(
+        width: 1,
+        indent: 7,
+        endIndent: 7,
+        color: Color(0xFFEDEDED),
+      );
 
   Widget _buildMetric({
     required String value,
@@ -1263,30 +1266,32 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
     required IconData icon,
     required Color color,
   }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 8),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: Colors.black.withOpacity(0.04)),
-      ),
+    return Expanded(
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, color: color, size: 17),
-          const SizedBox(height: 3),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: AppColors.darkGrey,
-            ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: color, size: 14),
+              const SizedBox(width: 4),
+              Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 16,
+                  height: 1,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.darkGrey,
+                ),
+              ),
+            ],
           ),
+          const SizedBox(height: 3),
           Text(
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 9, color: AppColors.mediumGrey),
+            style: const TextStyle(fontSize: 9.5, color: AppColors.mediumGrey),
           ),
         ],
       ),
@@ -1295,58 +1300,62 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
 
   Widget _buildControls() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+      padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const Text(
-                'Filter:',
-                style: TextStyle(
-                  color: AppColors.mediumGrey,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 12,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _filterChip('All'),
-                      ..._statuses.map(_filterChip),
-                    ],
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: AppColors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.black.withOpacity(0.045)),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        _filterChip('All'),
+                        ..._statuses.map(_filterChip),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              PopupMenuButton<String>(
-                tooltip: 'Sort jobs',
-                initialValue: _sortBy,
-                onSelected: (value) => setState(() => _sortBy = value),
-                icon:
-                    const Icon(Icons.sort_rounded, color: AppColors.deepPurple),
-                itemBuilder: (context) => const [
-                  PopupMenuItem(
-                      value: 'Recent', child: Text('Recently applied')),
-                  PopupMenuItem(
-                      value: 'Deadline', child: Text('Nearest deadline')),
-                  PopupMenuItem(value: 'Name', child: Text('Company name')),
-                ],
-              ),
-            ],
+                const VerticalDivider(
+                  width: 1,
+                  indent: 8,
+                  endIndent: 8,
+                  color: Color(0xFFEDEDED),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: 'Sort jobs',
+                  initialValue: _sortBy,
+                  onSelected: (value) => setState(() => _sortBy = value),
+                  padding: EdgeInsets.zero,
+                  icon: const Icon(Icons.sort_rounded,
+                      size: 20, color: AppColors.deepPurple),
+                  itemBuilder: (context) => const [
+                    PopupMenuItem(
+                        value: 'Recent', child: Text('Recently applied')),
+                    PopupMenuItem(
+                        value: 'Deadline', child: Text('Nearest deadline')),
+                    PopupMenuItem(value: 'Name', child: Text('Company name')),
+                  ],
+                ),
+              ],
+            ),
           ),
           if (_jobs.isNotEmpty)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Padding(
-                padding: const EdgeInsets.only(top: 3),
-                child: Text(
-                  '${_visibleJobs.length} of ${_jobs.length} job${_jobs.length == 1 ? '' : 's'}',
-                  style: const TextStyle(
-                    color: AppColors.mediumGrey,
-                    fontSize: 11,
-                  ),
+            Padding(
+              padding: const EdgeInsets.only(top: 4, left: 4),
+              child: Text(
+                '${_visibleJobs.length} of ${_jobs.length} job${_jobs.length == 1 ? '' : 's'}',
+                style: const TextStyle(
+                  color: AppColors.mediumGrey,
+                  fontSize: 10,
                 ),
               ),
             ),
@@ -1359,22 +1368,23 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
     final selected = _statusFilter == status;
     final color = status == 'All' ? AppColors.deepPurple : _statusColor(status);
     return Padding(
-      padding: const EdgeInsets.only(right: 6),
+      padding: const EdgeInsets.only(right: 4),
       child: FilterChip(
         label: Text(status),
         selected: selected,
         showCheckmark: false,
         selectedColor: color.withOpacity(0.13),
         side: BorderSide(
-          color: selected ? color : Colors.black.withOpacity(0.08),
+          color: selected ? color : Colors.black.withOpacity(0.07),
         ),
         labelStyle: TextStyle(
           color: selected ? color : AppColors.mediumGrey,
-          fontSize: 11,
+          fontSize: 10.5,
           fontWeight: FontWeight.w700,
         ),
         onSelected: (_) => setState(() => _statusFilter = status),
         visualDensity: VisualDensity.compact,
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
     );
   }
@@ -1435,7 +1445,7 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
             ),
             const SizedBox(height: 7),
             const Text(
-              'Keep applications, deadlines, preparation notes and PDFs in one calm place.',
+              'Keep applications, deadlines, notes and files in one calm place. Attach PDFs or images from your device or Google Drive.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12,
@@ -1443,7 +1453,7 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
                 color: AppColors.mediumGrey,
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
             FilledButton.icon(
               onPressed: () => _showJobEditor(),
               icon: const Icon(Icons.add),
@@ -1507,7 +1517,16 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
     final attachments = _normaliseAttachments(job);
     final days = _daysUntil(deadline);
     final statusColor = _statusColor(status);
-    final hasAttachments = attachments.isNotEmpty;
+    final deadlineText = days == null
+        ? _displayDate(deadline)
+        : days < 0
+            ? '${days.abs()}d overdue'
+            : days == 0
+                ? 'Due today'
+                : 'Due in ${days}d';
+    final deadlineColor = days != null && days <= 7
+        ? (days < 0 ? AppColors.redError : AppColors.coralSunset)
+        : AppColors.mediumGrey;
 
     return Card(
       margin: EdgeInsets.zero,
@@ -1515,55 +1534,93 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
       color: AppColors.white,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: BorderSide(color: Colors.black.withOpacity(0.045)),
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: Colors.black.withOpacity(0.05)),
       ),
       child: InkWell(
         onTap: () => _showJobEditor(existing: job),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 15, 12, 12),
+          padding: const EdgeInsets.fromLTRB(13, 12, 7, 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Container(
-                    width: 43,
-                    height: 43,
+                    width: 38,
+                    height: 38,
                     decoration: BoxDecoration(
                       color: statusColor.withOpacity(0.12),
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Icon(Icons.business_center_outlined,
-                        color: statusColor),
+                    child: Icon(
+                      Icons.business_center_outlined,
+                      size: 19,
+                      color: statusColor,
+                    ),
                   ),
-                  const SizedBox(width: 11),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          company,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            height: 1.2,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.darkGrey,
-                          ),
+                        Row(
+                          children: [
+                            Flexible(
+                              flex: 3,
+                              child: Text(
+                                company,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  height: 1.15,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.darkGrey,
+                                ),
+                              ),
+                            ),
+                            if (position.isNotEmpty) ...[
+                              const SizedBox(width: 6),
+                              const Text(
+                                '•',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.lightGrey,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            Flexible(
+                              flex: 2,
+                              child: Text(
+                                position,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: statusColor,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 3),
-                        Text(
-                          position,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: statusColor,
-                          ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            if (applicationDate.isNotEmpty) ...[
+                              Flexible(
+                                child: _meta(
+                                  Icons.event_available_outlined,
+                                  _displayDate(applicationDate),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                            ],
+                            _tag(label: status, color: statusColor),
+                          ],
                         ),
                       ],
                     ),
@@ -1571,6 +1628,7 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
                   PopupMenuButton<String>(
                     tooltip: 'More actions',
                     padding: EdgeInsets.zero,
+                    icon: const Icon(Icons.more_vert_rounded, size: 20),
                     onSelected: (action) {
                       if (action == 'edit') {
                         _showJobEditor(existing: job);
@@ -1589,148 +1647,111 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
                   ),
                 ],
               ),
-              const SizedBox(height: 11),
-              _tag(label: status, color: statusColor, icon: Icons.circle),
-              const SizedBox(height: 13),
+              const SizedBox(height: 9),
               ClipRRect(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(4),
                 child: LinearProgressIndicator(
                   value: _progressFor(status),
-                  minHeight: 5,
+                  minHeight: 3,
                   backgroundColor: statusColor.withOpacity(0.1),
                   valueColor: AlwaysStoppedAnimation<Color>(statusColor),
                 ),
               ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 14,
-                runSpacing: 7,
-                children: [
-                  if (applicationDate.isNotEmpty)
-                    _meta(Icons.event_available_outlined,
-                        _displayDate(applicationDate)),
-                  if (deadline.isNotEmpty)
-                    _meta(
-                      days != null && days < 0
-                          ? Icons.warning_amber_rounded
-                          : Icons.alarm_outlined,
-                      days == null
-                          ? _displayDate(deadline)
-                          : days < 0
-                              ? '${days.abs()}d overdue'
-                              : days == 0
-                                  ? 'Due today'
-                                  : 'Due in $days d',
-                      color: days != null && days <= 7
-                          ? (days < 0
-                              ? AppColors.redError
-                              : AppColors.coralSunset)
-                          : AppColors.mediumGrey,
-                    ),
-                ],
-              ),
+              if (deadline.isNotEmpty) ...[
+                const SizedBox(height: 9),
+                _meta(
+                  days != null && days < 0
+                      ? Icons.warning_amber_rounded
+                      : Icons.alarm_outlined,
+                  deadlineText,
+                  color: deadlineColor,
+                ),
+              ],
               if (notes.isNotEmpty) ...[
-                const SizedBox(height: 11),
-                InkWell(
+                const SizedBox(height: 7),
+                _detailRow(
+                  icon: Icons.notes_outlined,
+                  text: notes,
+                  maxLines: 3,
                   onTap: () => _showNotesEditor(job),
-                  borderRadius: BorderRadius.circular(8),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(
-                          Icons.notes_outlined,
-                          size: 15,
-                          color: AppColors.mediumGrey,
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            notes,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              height: 1.35,
-                              color: AppColors.mediumGrey,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
                 ),
               ],
               if (websiteUrl.isNotEmpty) ...[
-                const SizedBox(height: 11),
-                InkWell(
+                const SizedBox(height: 4),
+                _detailRow(
+                  icon: Icons.language_outlined,
+                  text: websiteUrl,
+                  color: AppColors.royalBlue,
+                  underline: true,
                   onTap: () => _openApplicationWebsite(websiteUrl),
-                  borderRadius: BorderRadius.circular(10),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.language_outlined,
-                          size: 17,
-                          color: AppColors.royalBlue,
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            websiteUrl,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: AppColors.royalBlue,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              decoration: TextDecoration.underline,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        const Icon(
-                          Icons.open_in_new_rounded,
-                          size: 15,
-                          color: AppColors.royalBlue,
-                        ),
-                      ],
-                    ),
-                  ),
                 ),
               ],
-              const SizedBox(height: 10),
-              if (hasAttachments)
-                _buildAttachmentGrid(
-                  jobId: job['id'] as String,
-                  attachments: attachments,
-                )
-              else
-                const Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'No files attached yet',
-                    style: TextStyle(fontSize: 11, color: AppColors.lightGrey),
-                  ),
-                ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: () => _pickAttachments(job['id'] as String),
-                  icon: const Icon(Icons.attach_file, size: 17),
-                  label: Text(
-                    hasAttachments ? 'Add more files' : 'Attach PDF or images',
-                  ),
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                ),
+              const SizedBox(height: 9),
+              _buildAttachmentGrid(
+                jobId: job['id'] as String,
+                attachments: attachments,
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _detailRow({
+    required IconData icon,
+    required String text,
+    required VoidCallback onTap,
+    Color? color,
+    bool underline = false,
+    int maxLines = 1,
+  }) {
+    final rowColor = color ?? AppColors.mediumGrey;
+    final multiline = maxLines > 1;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          crossAxisAlignment:
+              multiline ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+          children: [
+            Padding(
+              padding: EdgeInsets.only(top: multiline ? 1 : 0),
+              child: Icon(icon, size: 14, color: rowColor),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                text,
+                maxLines: maxLines,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: rowColor,
+                  fontSize: 11,
+                  height: multiline ? 1.35 : null,
+                  fontWeight: FontWeight.w600,
+                  decoration: underline ? TextDecoration.underline : null,
+                ),
+              ),
+            ),
+            if (multiline)
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 14,
+                  color: rowColor.withOpacity(0.6),
+                ),
+              )
+            else
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 14,
+                color: rowColor.withOpacity(0.6),
+              ),
+          ],
         ),
       ),
     );
@@ -1741,15 +1762,65 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
     required List<Map<String, dynamic>> attachments,
   }) {
     return SizedBox(
-      height: 114,
+      height: 86,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        itemCount: attachments.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 9),
-        itemBuilder: (context, index) => _buildAttachmentTile(
-          jobId: jobId,
-          index: index,
-          attachment: attachments[index],
+        itemCount: attachments.length + 1,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          if (index == attachments.length) {
+            return _buildAddAttachmentTile(jobId);
+          }
+          return _buildAttachmentTile(
+            jobId: jobId,
+            index: index,
+            attachment: attachments[index],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildAddAttachmentTile(String jobId) {
+    return Tooltip(
+      message:
+          'Attach PDF or images — Google Drive files appear in your device file picker',
+      child: SizedBox(
+        width: 66,
+        child: InkWell(
+          onTap: () => _pickAttachments(jobId),
+          borderRadius: BorderRadius.circular(12),
+          child: Column(
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: AppColors.deepPurple.withOpacity(0.04),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: AppColors.deepPurple.withOpacity(0.3),
+                  ),
+                ),
+                child: const Icon(
+                  Icons.add_photo_alternate_outlined,
+                  size: 22,
+                  color: AppColors.deepPurple,
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Add file',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.deepPurple,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1764,17 +1835,17 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
     final extension = attachment['extension']?.toString() ?? '';
     final color = _attachmentColor(extension);
     return SizedBox(
-      width: 88,
+      width: 66,
       child: Column(
         children: [
           SizedBox(
-            width: 84,
-            height: 84,
+            width: 64,
+            height: 64,
             child: Stack(
               children: [
                 Material(
                   color: color.withOpacity(0.08),
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(12),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     onTap: () => _openAttachment(attachment),
@@ -1782,35 +1853,17 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
                   ),
                 ),
                 Positioned(
-                  top: 4,
-                  right: 4,
+                  top: 3,
+                  right: 3,
                   child: Material(
-                    color: Colors.black.withOpacity(0.56),
+                    color: Colors.black.withOpacity(0.55),
                     shape: const CircleBorder(),
                     child: InkWell(
                       customBorder: const CircleBorder(),
                       onTap: () => _removeAttachment(jobId, index),
                       child: const Padding(
-                        padding: EdgeInsets.all(4),
-                        child: Icon(Icons.close, size: 13, color: Colors.white),
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  right: 5,
-                  bottom: 5,
-                  child: IgnorePointer(
-                    child: Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        Icons.open_in_new_rounded,
-                        size: 12,
-                        color: AppColors.darkGrey,
+                        padding: EdgeInsets.all(3),
+                        child: Icon(Icons.close, size: 11, color: Colors.white),
                       ),
                     ),
                   ),
@@ -1826,7 +1879,7 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
             textAlign: TextAlign.center,
             style: TextStyle(
               color: color,
-              fontSize: 10,
+              fontSize: 9.5,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -1842,8 +1895,8 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
       try {
         return Image.memory(
           base64Decode(encoded),
-          width: 84,
-          height: 84,
+          width: 64,
+          height: 64,
           fit: BoxFit.cover,
           filterQuality: FilterQuality.medium,
           errorBuilder: (_, __, ___) => _attachmentIconView(extension),
@@ -1858,7 +1911,7 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
   Widget _attachmentIconView(String extension) {
     final color = _attachmentColor(extension);
     return Center(
-      child: Icon(_attachmentIcon(extension), size: 34, color: color),
+      child: Icon(_attachmentIcon(extension), size: 26, color: color),
     );
   }
 
@@ -1874,7 +1927,7 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
 
   Widget _tag({required String label, required Color color, IconData? icon}) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
         color: color.withOpacity(0.1),
         borderRadius: BorderRadius.circular(30),
@@ -1882,13 +1935,13 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) Icon(icon, size: 8, color: color),
-          if (icon != null) const SizedBox(width: 5),
+          Icon(icon ?? Icons.circle, size: 6, color: color),
+          const SizedBox(width: 4),
           Text(
             label,
             style: TextStyle(
               color: color,
-              fontSize: 10,
+              fontSize: 9.5,
               fontWeight: FontWeight.w800,
             ),
           ),
@@ -1902,13 +1955,13 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 15, color: color),
-        const SizedBox(width: 4),
+        Icon(icon, size: 13, color: color),
+        const SizedBox(width: 3),
         Text(
           text,
           style: TextStyle(
             color: color,
-            fontSize: 11,
+            fontSize: 10.5,
             fontWeight: FontWeight.w600,
           ),
         ),

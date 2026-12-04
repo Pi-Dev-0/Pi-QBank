@@ -119,6 +119,9 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: JobTrackerPage()));
     await tester.pumpAndSettle();
 
+    final previewText = tester.widget<Text>(find.text('Original notes'));
+    expect(previewText.maxLines, 3);
+
     await tester.tap(find.text('Original notes'));
     await tester.pumpAndSettle();
 
@@ -174,7 +177,14 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: JobTrackerPage()));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Attach PDF or images'));
+    expect(
+      find.byTooltip(
+        'Attach PDF or images — Google Drive files appear in your device file picker',
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Add file'));
     await tester.pumpAndSettle();
 
     expect(find.byIcon(Icons.picture_as_pdf_rounded), findsNWidgets(2));
