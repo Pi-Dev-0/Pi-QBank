@@ -61,4 +61,96 @@ void main() {
 
     expect(find.text('Add Custom News'), findsOneWidget);
   });
+
+  testWidgets('swiping a local source removes it and undo restores it',
+      (tester) async {
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    const url = 'https://example.com/rss.xml';
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'customNewspapers': json.encode([
+        <String, dynamic>{'name': 'My Custom News', 'url': url},
+      ]),
+      'favoriteNewspapers': <String>[url],
+    });
+
+    await tester.pumpWidget(const MaterialApp(home: NewspaperListPage()));
+    for (var i = 0;
+        i < 30 && find.text('My Custom News').evaluate().isEmpty;
+        i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('My Custom News'), findsOneWidget);
+
+    final dismissible =
+        tester.widget<Dismissible>(find.byType(Dismissible).first);
+    expect(dismissible.direction, DismissDirection.endToStart);
+    await tester.timedDrag(
+      find.byType(Dismissible).first,
+      const Offset(-400, 0),
+      const Duration(milliseconds: 100),
+    );
+    for (var i = 0;
+        i < 20 && find.text('Remove news source?').evaluate().isEmpty;
+        i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Remove news source?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Remove'));
+    for (var i = 0; i < 20 && find.text('Undo').evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.text('My Custom News'), findsNothing);
+    final prefs = await SharedPreferences.getInstance();
+    final remaining =
+        json.decode(prefs.getString('customNewspapers')!) as List<dynamic>;
+    expect(remaining, isEmpty);
+    expect(prefs.getStringList('hiddenNewspapers'), contains(url));
+
+    final undo = tester.widget<SnackBarAction>(find.byType(SnackBarAction));
+    expect(undo.label, 'Undo');
+    undo.onPressed();
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    final restored =
+        json.decode(prefs.getString('customNewspapers')!) as List<dynamic>;
+    expect(restored, hasLength(1));
+    expect(prefs.getStringList('favoriteNewspapers'), contains(url));
+    expect(find.text('My Custom News'), findsOneWidget);
+  });
+
+  testWidgets('hidden sources can be restored from the app bar',
+      (tester) async {
+    const url = 'https://example.com/rss.xml';
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'customNewspapers': json.encode([
+        <String, dynamic>{'name': 'My Custom News', 'url': url},
+      ]),
+      'hiddenNewspapers': <String>[url],
+    });
+
+    await tester.pumpWidget(const MaterialApp(home: NewspaperListPage()));
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.text('My Custom News'), findsNothing);
+    expect(find.byTooltip('Restore hidden sources'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Restore hidden sources'));
+    await tester.pumpAndSettle();
+    expect(find.text('Restore hidden sources?'), findsOneWidget);
+
+    await tester.tap(find.text('Restore all'));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getStringList('hiddenNewspapers'), isEmpty);
+    expect(find.text('My Custom News'), findsOneWidget);
+  });
 }

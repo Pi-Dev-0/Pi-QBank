@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_cef/webview_cef.dart' as cef;
 import 'package:pi_qbank/widgets/loading_widget.dart';
+import 'package:pi_qbank/widgets/delete_confirmation_dialog.dart';
 import 'package:pi_qbank/services/english_bengali_translation_service.dart';
 
 class NewspaperPage extends StatefulWidget {
@@ -836,81 +837,15 @@ class _NewspaperPageState extends State<NewspaperPage>
   }
 
   Future<void> _showConfirmBlockDialog(String selector) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showDeleteConfirmationDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: _isDarkMode ? const Color(0xFF1E1E1E) : null,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            Icon(Icons.block, color: Colors.deepOrange.shade700, size: 22),
-            const SizedBox(width: 8),
-            Text(
-              'Block this element?',
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.bold,
-                color: _isDarkMode ? Colors.white : null,
-              ),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('CSS Selector:',
-                style: TextStyle(
-                    fontSize: 12,
-                    color: _isDarkMode ? Colors.grey.shade400 : Colors.grey)),
-            const SizedBox(height: 6),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: _isDarkMode
-                    ? const Color(0xFF2A2A2A)
-                    : Colors.grey.shade100,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color:
-                      _isDarkMode ? Colors.grey.shade700 : Colors.grey.shade300,
-                ),
-              ),
-              child: SelectableText(
-                selector,
-                style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 12,
-                    color: _isDarkMode
-                        ? const Color(0xFF64B5F6)
-                        : const Color(0xFF1565C0)),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text('This element will be hidden every time you visit this site.',
-                style: TextStyle(
-                    fontSize: 13,
-                    color: _isDarkMode ? Colors.grey.shade400 : Colors.grey)),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(
-              'Cancel',
-              style:
-                  TextStyle(color: _isDarkMode ? Colors.grey.shade300 : null),
-            ),
-          ),
-          FilledButton.icon(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            icon: const Icon(Icons.block, size: 18),
-            label: const Text('Block'),
-            style: FilledButton.styleFrom(
-                backgroundColor: Colors.deepOrange.shade700),
-          ),
-        ],
-      ),
+      title: 'Block this element?',
+      message: 'This element will be hidden every time you visit this site.',
+      paperTitle: selector,
+      paperSubtitle: Uri.parse(widget.url).host,
+      confirmLabel: 'Block',
+      confirmIcon: Icons.block,
+      confirmColor: Colors.deepOrange.shade700,
     );
 
     if (confirmed == true && !_userRules.contains(selector)) {
@@ -946,6 +881,16 @@ class _NewspaperPageState extends State<NewspaperPage>
           _togglePicker();
         },
         onDeleteRule: (rule) async {
+          final confirmed = await showDeleteConfirmationDialog(
+            context: context,
+            title: 'Delete block rule?',
+            message: 'This element will no longer be blocked on this site.',
+            paperTitle: rule,
+            confirmLabel: 'Delete rule',
+            confirmIcon: Icons.delete_outline,
+            confirmColor: Colors.red,
+          );
+          if (confirmed != true) return;
           setState(() => _userRules.remove(rule));
           await _saveUserRules();
           _applyAllBlockRules();
@@ -953,6 +898,15 @@ class _NewspaperPageState extends State<NewspaperPage>
           if (mounted) _showAdBlockerPanel();
         },
         onClearAll: () async {
+          final confirmed = await showDeleteConfirmationDialog(
+            context: context,
+            title: 'Clear all rules?',
+            message: 'All custom block rules for this site will be removed.',
+            confirmLabel: 'Clear all',
+            confirmIcon: Icons.delete_sweep_outlined,
+            confirmColor: Colors.red,
+          );
+          if (confirmed != true) return;
           setState(() => _userRules.clear());
           await _saveUserRules();
           // Remove the style tag entirely when there are no custom rules

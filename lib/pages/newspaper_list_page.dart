@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'package:pi_qbank/widgets/loading_widget.dart';
+import 'package:pi_qbank/widgets/delete_confirmation_dialog.dart';
 
 class NewspaperListPage extends StatefulWidget {
   const NewspaperListPage({super.key});
@@ -29,13 +30,17 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
 
   List<Map<String, dynamic>> newsChannels = [];
   List<Map<String, dynamic>> _customNewsChannels = [];
+  Set<String> _favoriteNewspapers = {};
+  Set<String> _hiddenNewspapers = {};
   bool _isLoading = true;
   String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
-    _loadFavorites().then((_) => _loadCustomNews()).then((_) => _fetchNewsChannels());
+    _loadFavorites()
+        .then((_) => _loadCustomNews())
+        .then((_) => _fetchNewsChannels());
   }
 
   Future<void> _fetchNewsChannels() async {
@@ -64,14 +69,15 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = e.toString();
+        // Keep local/custom sources usable while offline.
+        if (newsChannels.isEmpty && _customNewsChannels.isEmpty) {
+          _errorMessage = e.toString();
+        }
         _isLoading = false;
       });
-      // Fallback to empty or handled in UI
     }
   }
 
-  Set<String> _favoriteNewspapers = {};
   late SharedPreferences _prefs;
 
   Future<void> _loadFavorites() async {
@@ -80,12 +86,18 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
     setState(() {
       _favoriteNewspapers =
           _prefs.getStringList('favoriteNewspapers')?.toSet() ?? {};
+      _hiddenNewspapers =
+          _prefs.getStringList('hiddenNewspapers')?.toSet() ?? {};
     });
   }
 
   Future<void> _saveFavorites() async {
     await _prefs.setStringList(
         'favoriteNewspapers', _favoriteNewspapers.toList());
+  }
+
+  Future<void> _saveHiddenNewspapers() async {
+    await _prefs.setStringList('hiddenNewspapers', _hiddenNewspapers.toList());
   }
 
   Future<void> _loadCustomNews() async {
@@ -129,6 +141,82 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
     });
     _saveCustomNews();
     _saveWidgetNewspapers();
+  }
+
+  bool _isCustomUrl(String url) =>
+      _customNewsChannels.any((channel) => channel['url'] == url);
+
+  Future<void> _removeChannel(Map<String, dynamic> channel) async {
+    final url = channel['url'] as String;
+    final name = channel['name']?.toString() ?? 'Source';
+    final snapshot = _RemovedChannelSnapshot(
+      List<Map<String, dynamic>>.from(_customNewsChannels),
+      Set<String>.from(_favoriteNewspapers),
+      Set<String>.from(_hiddenNewspapers),
+    );
+
+    setState(() {
+      _favoriteNewspapers.remove(url);
+      _hiddenNewspapers.add(url);
+      if (_isCustomUrl(url)) {
+        _customNewsChannels =
+            _customNewsChannels.where((item) => item['url'] != url).toList();
+      }
+    });
+    await _saveFavorites();
+    await _saveHiddenNewspapers();
+    await _saveCustomNews();
+    // Refreshing widget icons can be slow; don't hold up user feedback.
+    _saveWidgetNewspapers();
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('$name removed from your list'),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () => _restoreRemovedChannel(snapshot),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _restoreRemovedChannel(_RemovedChannelSnapshot snapshot) async {
+    setState(() {
+      _customNewsChannels = snapshot.custom;
+      _favoriteNewspapers = snapshot.favorites;
+      _hiddenNewspapers = snapshot.hidden;
+    });
+    await _saveCustomNews();
+    await _saveFavorites();
+    await _saveHiddenNewspapers();
+    await _saveWidgetNewspapers();
+  }
+
+  Future<void> _restoreAllHidden() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Restore hidden sources?'),
+        content: const Text('All sources you swiped away will appear again.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Restore all'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _hiddenNewspapers.clear());
+    await _saveHiddenNewspapers();
+    await _saveWidgetNewspapers();
   }
 
   Future<void> _showAddCustomNewsDialog() async {
@@ -179,7 +267,8 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
               if (!isValid) {
                 ScaffoldMessenger.of(dialogContext).showSnackBar(
                   const SnackBar(
-                      content: Text('Please enter a valid name and an http(s) URL.')),
+                      content: Text(
+                          'Please enter a valid name and an http(s) URL.')),
                 );
                 return;
               }
@@ -215,7 +304,10 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
     final allChannels = <Map<String, dynamic>>[
       ...newsChannels,
       ..._customNewsChannels.map((c) => Map<String, dynamic>.from(c)),
-    ];
+    ]
+        .where(
+            (channel) => !_hiddenNewspapers.contains(channel['url'] as String))
+        .toList();
 
     final widgetChannels = await Future.wait(allChannels.map((channel) async {
       final url = channel['url'] as String;
@@ -267,6 +359,7 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
     final List<Map<String, dynamic>> nonFavoriteChannels = [];
 
     for (var channel in allChannels) {
+      if (_hiddenNewspapers.contains(channel['url']!)) continue;
       if (_favoriteNewspapers.contains(channel['url']!)) {
         favoriteChannels.add(channel);
       } else {
@@ -285,6 +378,12 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
       appBar: CustomAppBar(
         title: 'Select News Provider',
         actions: [
+          if (_hiddenNewspapers.isNotEmpty)
+            IconButton(
+              tooltip: 'Restore hidden sources',
+              icon: const Icon(Icons.restore_rounded),
+              onPressed: _restoreAllHidden,
+            ),
           IconButton(
             tooltip: 'Add custom news',
             icon: const Icon(Icons.add_rounded),
@@ -303,82 +402,121 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
                     final channel = displayedChannels[index];
                     final isFavorite =
                         _favoriteNewspapers.contains(channel['url']!);
-                    return Card(
-                      color: AppColors
-                          .white, // Explicitly set card background to white
-                      margin: const EdgeInsets.symmetric(
-                          vertical: 8, horizontal: 12),
-                      elevation: 4,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                    return Dismissible(
+                      key: ValueKey(
+                        '${_isCustomUrl(channel['url'] as String) ? 'custom' : 'server'}_${channel['url']}',
                       ),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => NewspaperPage(
-                                name: channel['name']!,
-                                url: channel['url']!,
+                      direction: DismissDirection.endToStart,
+                      background: Container(
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.only(right: 20),
+                        color: AppColors.redError,
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.delete_outline, color: Colors.white),
+                            SizedBox(width: 8),
+                            Text(
+                              'Remove',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
-                          );
-                        },
-                        splashColor: AppColors.deepPurple.withOpacity(0.1),
-                        highlightColor: AppColors.deepPurple.withOpacity(0.05),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                              vertical: 14, horizontal: 16),
-                          child: Row(
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(8.0),
-                                child: Image.network(
-                                  channel['favicon']!,
-                                  width: 32,
-                                  height: 32,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (context, error, stackTrace) {
-                                    return Icon(Icons.newspaper,
-                                        color: AppColors.redError);
-                                  },
+                          ],
+                        ),
+                      ),
+                      confirmDismiss: (_) => showDeleteConfirmationDialog(
+                        context: context,
+                        title: 'Remove news source?',
+                        message:
+                            'This source will be removed from your local list.',
+                        paperTitle: channel['name']?.toString(),
+                        paperSubtitle: channel['url']?.toString(),
+                        confirmLabel: 'Remove',
+                        confirmIcon: Icons.delete_outline,
+                        confirmColor: AppColors.redError,
+                      ),
+                      onDismissed: (_) => _removeChannel(channel),
+                      child: Card(
+                        color: AppColors
+                            .white, // Explicitly set card background to white
+                        margin: const EdgeInsets.symmetric(
+                            vertical: 8, horizontal: 12),
+                        elevation: 4,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) => NewspaperPage(
+                                  name: channel['name']!,
+                                  url: channel['url']!,
                                 ),
                               ),
-                              const SizedBox(width: 16),
-                              Expanded(
-                                child: Text(
-                                  channel['name']!,
-                                  style: const TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.darkGrey,
+                            );
+                          },
+                          splashColor: AppColors.deepPurple.withOpacity(0.1),
+                          highlightColor:
+                              AppColors.deepPurple.withOpacity(0.05),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                vertical: 14, horizontal: 16),
+                            child: Row(
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(8.0),
+                                  child: Image.network(
+                                    channel['favicon']!,
+                                    width: 32,
+                                    height: 32,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (context, error, stackTrace) {
+                                      return Icon(Icons.newspaper,
+                                          color: AppColors.redError);
+                                    },
                                   ),
                                 ),
-                              ),
-                              IconButton(
-                                icon: Icon(
-                                  isFavorite
-                                      ? Icons.favorite
-                                      : Icons.favorite_border,
-                                  color: isFavorite
-                                      ? AppColors.redError
-                                      : AppColors.lightGrey,
+                                const SizedBox(width: 16),
+                                Expanded(
+                                  child: Text(
+                                    channel['name']!,
+                                    style: const TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.darkGrey,
+                                    ),
+                                  ),
                                 ),
-                                onPressed: () async {
-                                  setState(() {
-                                    if (isFavorite) {
-                                      _favoriteNewspapers
-                                          .remove(channel['url']!);
-                                    } else {
-                                      _favoriteNewspapers.add(channel['url']!);
-                                    }
-                                  });
-                                  await _saveFavorites();
-                                  await _saveWidgetNewspapers();
-                                },
-                              ),
-                            ],
+                                IconButton(
+                                  icon: Icon(
+                                    isFavorite
+                                        ? Icons.favorite
+                                        : Icons.favorite_border,
+                                    color: isFavorite
+                                        ? AppColors.redError
+                                        : AppColors.lightGrey,
+                                  ),
+                                  onPressed: () async {
+                                    setState(() {
+                                      if (isFavorite) {
+                                        _favoriteNewspapers
+                                            .remove(channel['url']!);
+                                      } else {
+                                        _favoriteNewspapers
+                                            .add(channel['url']!);
+                                      }
+                                    });
+                                    await _saveFavorites();
+                                    await _saveWidgetNewspapers();
+                                  },
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -387,4 +525,12 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
                 ),
     );
   }
+}
+
+class _RemovedChannelSnapshot {
+  const _RemovedChannelSnapshot(this.custom, this.favorites, this.hidden);
+
+  final List<Map<String, dynamic>> custom;
+  final Set<String> favorites;
+  final Set<String> hidden;
 }
