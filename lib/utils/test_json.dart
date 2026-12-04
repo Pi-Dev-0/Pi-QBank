@@ -86,7 +86,11 @@ String cleanAiJson(String raw) {
       .replaceAll('&#x20;', ' ')
       .replaceAll('&#32;', ' ')
       .replaceAll('&nbsp;', ' ')
-      .replaceAll(RegExp(r'\\\s*\r?\n'), '\n');
+      .replaceAll(RegExp(r'\\\s*\r?\n'), '\n')
+      .replaceAll('“', '"')
+      .replaceAll('”', '"')
+      .replaceAll('‘', '\'')
+      .replaceAll('’', '\'');
 
   if (text.isEmpty) {
     throw TestFormatException(
@@ -194,6 +198,79 @@ String sanitizeJsonStringEscapes(String source) {
     buffer.write(char);
     if (char == '"') inString = false;
   }
+  return buffer.toString();
+}
+
+/// AI answers sometimes wrap quoted words inside quoted strings without
+/// escaping, for example:
+///
+/// ```json
+/// "question": "In the sentence "I water the plants everyday", what ...?"
+/// ```
+///
+/// JSON allows a single level of quoting, so the inner quotes terminate the
+/// string early and `jsonDecode` rejects the whole document. This walks the
+/// text, keeps track of whether we are inside a string, and escapes any inner
+/// quote that opens another quoted token.
+String repairUnescapedQuotes(String source) {
+  final buffer = StringBuffer();
+  var inString = false;
+  var inQuotedPhrase = false;
+
+  for (var i = 0; i < source.length; i++) {
+    final char = source[i];
+
+    // Consume JSON escape sequences (\" \\ \n ...) so an escaped quote is never
+    // mistaken for the close of the string it belongs to.
+    if (inString && char == '\\') {
+      buffer.write(char);
+      final next = i + 1 < source.length ? source[i + 1] : '';
+      buffer.write(next);
+      i++;
+      continue;
+    }
+
+    // A quote outside a string opens the value or key.
+    if (!inString && char == '"') {
+      buffer.write('"');
+      inString = true;
+      inQuotedPhrase = false;
+      continue;
+    }
+
+    if (inString && char == '"') {
+      final next = i + 1 < source.length ? source[i + 1] : '';
+      final closesJson = next.isEmpty ||
+          ':{}}],'.contains(next) ||
+          RegExp(r'[\s]').hasMatch(next);
+
+      if (inQuotedPhrase) {
+        // Inside a quoted phrase such as "I water the plants...", the closing
+        // quote may be followed by content punctuation ('?', ',') before the
+        // real string end, so only JSON syntax closes the string here.
+        if (next.isEmpty || ':{}}]'.contains(next)) {
+          buffer.write('"');
+          inString = false;
+        } else {
+          buffer.write(r'\');
+          buffer.write('"');
+        }
+        inQuotedPhrase = false;
+      } else if (closesJson) {
+        buffer.write('"');
+        inString = false;
+      } else {
+        // The quote opens a quoted phrase inside the value.
+        buffer.write(r'\');
+        buffer.write('"');
+        inQuotedPhrase = true;
+      }
+      continue;
+    }
+
+    buffer.write(char);
+  }
+
   return buffer.toString();
 }
 
@@ -386,24 +463,19 @@ ParsedTest parseTest(String raw, TestType type) {
 
   dynamic decoded;
   try {
-    decoded = jsonDecode(cleaned);
+    decoded = jsonDecode(
+      repairUnescapedQuotes(sanitizeJsonStringEscapes(cleaned)),
+    );
   } on FormatException catch (originalError) {
-    // AI responses often contain raw LaTeX ("$\pi$", "$\frac{1}{2}$"). Those
-    // backslashes are invalid JSON escapes, so retry with them escaped before
-    // giving up on the paste.
-    try {
-      decoded = jsonDecode(sanitizeJsonStringEscapes(cleaned));
-    } catch (_) {
-      // jsonDecode reports an offset relative to the cleaned JSON; map it back
-      // to the user's pasted text so the editor can highlight the exact spot.
-      final rawOffset = raw.indexOf(cleaned);
-      throw TestFormatException(
-        'Invalid JSON: ${originalError.message}',
-        offset: originalError.offset == null
-            ? null
-            : (rawOffset < 0 ? 0 : rawOffset) + originalError.offset!,
-      );
-    }
+    // jsonDecode reports an offset relative to the cleaned JSON; map it back
+    // to the user's pasted text so the editor can highlight the exact spot.
+    final rawOffset = raw.indexOf(cleaned);
+    throw TestFormatException(
+      'Invalid JSON: ${originalError.message}',
+      offset: originalError.offset == null
+          ? null
+          : (rawOffset < 0 ? 0 : rawOffset) + originalError.offset!,
+    );
   }
 
   if (decoded is! Map) {

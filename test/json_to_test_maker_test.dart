@@ -56,7 +56,8 @@ Thanks!''';
   });
 
   test('unescaped LaTeX backslashes are repaired before decoding', () {
-    const raw = r'''{"topic":"Geometry","questions":[{"question":"$\pi r^2$?","options":{"1":"$\pi$","2":"$2\pi$","3":"$\frac{1}{2}\pi$","4":"$4\pi$"},"correct_answer":"1"}]}''';
+    const raw =
+        r'''{"topic":"Geometry","questions":[{"question":"$\pi r^2$?","options":{"1":"$\pi$","2":"$2\pi$","3":"$\frac{1}{2}\pi$","4":"$4\pi$"},"correct_answer":"1"}]}''';
 
     final parsed = parseTest(raw, TestType.mcq);
     expect(parsed.length, 1);
@@ -66,6 +67,46 @@ Thanks!''';
       r'"line\nquote \" yes"',
     );
     expect(sanitizeJsonStringEscapes(r'"$\pi$"'), r'"$\\pi$"');
+  });
+
+  test('repairs unescaped inner quotes before decoding', () {
+    const raw = '''
+{
+  "topic": "English",
+  "questions": [
+    {
+      "question": "In the sentence "I water the plants everyday", what part of speech is the word "water"?",
+      "options": {"1": "Noun", "2": "Verb", "3": "Adjective", "4": "Adverb"},
+      "correct_answer": "2"
+    },
+    {
+      "question": "What is the verb form of the word "fool"?",
+      "options": {"1": "Foolish", "2": "Foolishly", "3": "Befool", "4": "Foolishness"},
+      "correct_answer": "3"
+    }
+  ]
+}''';
+
+    final test = parseTest(raw, TestType.mcq);
+
+    expect(test.questions, hasLength(2));
+    expect(
+      test.questions.first['question'],
+      'In the sentence "I water the plants everyday", what part of speech is the word "water"?',
+    );
+    expect(
+      test.questions[1]['question'],
+      'What is the verb form of the word "fool"?',
+    );
+  });
+
+  test('normalizes smart quotes before decoding', () {
+    const raw =
+        '{"topic":"English","questions":[{"question":"He said \u201Chello\u201D ok","answer":"Hi"}]}';
+
+    final parsed = parseTest(raw, TestType.short);
+
+    expect(parsed.questions.first['question'], 'He said "hello" ok');
   });
 
   test('JSON syntax errors expose an offset in the pasted text', () {
