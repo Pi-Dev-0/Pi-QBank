@@ -33,8 +33,6 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
     'Rejected',
     'Withdrawn',
   ];
-  static const List<String> _priorities = <String>['Low', 'Medium', 'High'];
-
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   List<Map<String, dynamic>> _jobs = <Map<String, dynamic>>[];
@@ -99,24 +97,25 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
 
   Map<String, dynamic> _normaliseJob(Map<String, dynamic> job) {
     final status = job['status']?.toString();
-    final priority = job['priority']?.toString();
     final attachments = _normaliseAttachments(job);
-    return <String, dynamic>{
+    final normalised = <String, dynamic>{
       ...job,
       'id': job['id']?.toString() ?? _newJobId(),
       'company': job['company']?.toString() ?? '',
       'position': job['position']?.toString() ?? '',
       'applicationDate': job['applicationDate']?.toString() ?? '',
       'deadline': job['deadline']?.toString() ?? '',
-      'location': job['location']?.toString() ?? '',
       'websiteUrl': job['websiteUrl']?.toString() ?? '',
       'notes': job['notes']?.toString() ?? '',
       'status': _statuses.contains(status) ? status : 'Applied',
-      'priority': _priorities.contains(priority) ? priority : 'Medium',
       'pdfBase64': job['pdfBase64']?.toString(),
       'pdfName': job['pdfName']?.toString(),
       'attachments': attachments,
     };
+    // Drop location and priority from jobs saved by older versions.
+    normalised.remove('location');
+    normalised.remove('priority');
+    return normalised;
   }
 
   List<Map<String, dynamic>> _normaliseAttachments(
@@ -137,12 +136,13 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
       final legacyBase64 = job['pdfBase64']?.toString();
       final legacyName = job['pdfName']?.toString();
       if (legacyBase64 != null && legacyBase64.isNotEmpty) {
+        final legacyFileName = legacyName?.isNotEmpty == true
+            ? legacyName!
+            : 'Application form.pdf';
         attachments.add(<String, dynamic>{
-          'name': legacyName?.isNotEmpty == true
-              ? legacyName
-              : 'Application form.pdf',
+          'name': legacyFileName,
           'base64': legacyBase64,
-          'extension': _fileExtension(legacyName ?? 'pdf'),
+          'extension': _attachmentExtension(null, legacyFileName),
         });
       }
     }
@@ -158,15 +158,26 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
         rawAttachment['fileName']?.toString() ??
         'Attachment';
     if (base64.isEmpty) return null;
+    // PDF bytes start with "%PDF-", whose base64 prefix is "JVBER". Trust the
+    // content when it is recognisable so a PDF never renders as an image,
+    // even if the stored extension is missing or wrong.
+    final extension = base64.startsWith('JVBER')
+        ? 'pdf'
+        : _attachmentExtension(rawAttachment['extension']?.toString(), name);
     return <String, dynamic>{
       'name': name,
       'base64': base64,
-      'extension': _fileExtension(
-        rawAttachment['extension']?.toString().isNotEmpty == true
-            ? rawAttachment['extension'].toString()
-            : name,
-      ),
+      'extension': extension,
     };
+  }
+
+  /// Normalises an extension that can arrive either as a bare value ("pdf")
+  /// or as a file name ("form.pdf"). [_fileExtension] only handles the latter.
+  String _attachmentExtension(String? rawExtension, String fileName) {
+    final raw = rawExtension?.trim().toLowerCase() ?? '';
+    if (RegExp(r'^[a-z0-9]{1,8}$').hasMatch(raw)) return raw;
+    if (raw.contains('.')) return _fileExtension(raw);
+    return _fileExtension(fileName);
   }
 
   String _fileExtension(String fileName) {
@@ -262,7 +273,9 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
         attachments.add(<String, dynamic>{
           'name': file.name,
           'base64': encoded,
-          'extension': _fileExtension(file.extension ?? file.name),
+          'extension': encoded.startsWith('JVBER')
+              ? 'pdf'
+              : _attachmentExtension(file.extension, file.name),
         });
         addedCount++;
       }
@@ -596,9 +609,6 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
     final deadlineController = TextEditingController(
       text: existing?['deadline']?.toString() ?? '',
     );
-    final locationController = TextEditingController(
-      text: existing?['location']?.toString() ?? '',
-    );
     final websiteController = TextEditingController(
       text: existing?['websiteUrl']?.toString() ?? '',
     );
@@ -606,9 +616,6 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
     var status = _statuses.contains(existing?['status'])
         ? existing!['status'] as String
         : 'Applied';
-    var priority = _priorities.contains(existing?['priority'])
-        ? existing!['priority'] as String
-        : 'Medium';
     final messenger = ScaffoldMessenger.of(context);
 
     final result = await showDialog<Map<String, dynamic>>(
@@ -708,13 +715,6 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
                       ),
                       const SizedBox(height: 12),
                       _editorField(
-                        controller: locationController,
-                        label: 'Location (optional)',
-                        hint: 'e.g. Dhaka / Remote',
-                        icon: Icons.location_on_outlined,
-                      ),
-                      const SizedBox(height: 12),
-                      _editorField(
                         controller: websiteController,
                         label: 'Application website (optional)',
                         hint: 'https://example.com/apply',
@@ -722,56 +722,26 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
                         keyboardType: TextInputType.url,
                       ),
                       const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              value: status,
-                              isExpanded: true,
-                              decoration: _editorDecoration(
-                                label: 'Status',
-                                icon: Icons.flag_outlined,
+                      DropdownButtonFormField<String>(
+                        value: status,
+                        isExpanded: true,
+                        decoration: _editorDecoration(
+                          label: 'Status',
+                          icon: Icons.flag_outlined,
+                        ),
+                        items: _statuses
+                            .map(
+                              (item) => DropdownMenuItem<String>(
+                                value: item,
+                                child: Text(item),
                               ),
-                              items: _statuses
-                                  .map(
-                                    (item) => DropdownMenuItem<String>(
-                                      value: item,
-                                      child: Text(item),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (value) {
-                                if (value != null) {
-                                  setDialogState(() => status = value);
-                                }
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              value: priority,
-                              isExpanded: true,
-                              decoration: _editorDecoration(
-                                label: 'Priority',
-                                icon: Icons.priority_high_rounded,
-                              ),
-                              items: _priorities
-                                  .map(
-                                    (item) => DropdownMenuItem<String>(
-                                      value: item,
-                                      child: Text(item),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (value) {
-                                if (value != null) {
-                                  setDialogState(() => priority = value);
-                                }
-                              },
-                            ),
-                          ),
-                        ],
+                            )
+                            .toList(),
+                        onChanged: (value) {
+                          if (value != null) {
+                            setDialogState(() => status = value);
+                          }
+                        },
                       ),
                     ],
                   ),
@@ -794,10 +764,8 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
                     'applicationDate': applicationDateController.text.trim(),
                     'notes': notesController.text.trim(),
                     'deadline': deadlineController.text.trim(),
-                    'location': locationController.text.trim(),
                     'websiteUrl': websiteController.text.trim(),
                     'status': status,
-                    'priority': priority,
                   });
                 },
                 icon: Icon(existing == null ? Icons.add : Icons.check),
@@ -819,7 +787,6 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
       applicationDateController.dispose();
       notesController.dispose();
       deadlineController.dispose();
-      locationController.dispose();
       websiteController.dispose();
     }));
 
@@ -833,6 +800,92 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
             behavior: SnackBarBehavior.floating,
           ),
         );
+    }
+  }
+
+  /// Opens only the notes for a job. The card's other fields stay untouched.
+  Future<void> _showNotesEditor(Map<String, dynamic> job) async {
+    final notesController = TextEditingController(
+      text: job['notes']?.toString() ?? '',
+    );
+    final company = job['company']?.toString() ?? 'Unnamed job';
+
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.white,
+        surfaceTintColor: Colors.transparent,
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(9),
+              decoration: BoxDecoration(
+                color: AppColors.deepPurple.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(
+                Icons.notes_outlined,
+                color: AppColors.deepPurple,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Notes'),
+                  Text(
+                    company,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.mediumGrey,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520, maxHeight: 420),
+          child: TextField(
+            controller: notesController,
+            maxLines: null,
+            expands: true,
+            textAlignVertical: TextAlignVertical.top,
+            decoration: _editorDecoration(
+              label: 'Notes / requirements',
+              icon: Icons.notes_outlined,
+            ).copyWith(
+                hintText: 'Exam info, preparation notes, contact details…'),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton.icon(
+            onPressed: () =>
+                Navigator.pop(dialogContext, notesController.text.trim()),
+            icon: const Icon(Icons.save_outlined),
+            label: const Text('Save notes'),
+          ),
+        ],
+      ),
+    );
+
+    // Dispose after the dialog exit animation finishes using the controller.
+    unawaited(Future<void>.delayed(const Duration(milliseconds: 300), () {
+      notesController.dispose();
+    }));
+
+    if (result != null) {
+      _updateJobField(job['id'] as String, 'notes', result);
+      _showMessage('Notes updated');
     }
   }
 
@@ -971,7 +1024,6 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
       final haystack = <String>[
         job['company']?.toString() ?? '',
         job['position']?.toString() ?? '',
-        job['location']?.toString() ?? '',
         job['websiteUrl']?.toString() ?? '',
         job['notes']?.toString() ?? '',
         status,
@@ -993,11 +1045,6 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
         if (aDate == null) return 1;
         if (bDate == null) return -1;
         return aDate.compareTo(bDate);
-      }
-      if (_sortBy == 'Priority') {
-        const rank = <String, int>{'High': 0, 'Medium': 1, 'Low': 2};
-        return (rank[a['priority']?.toString()] ?? 1)
-            .compareTo(rank[b['priority']?.toString()] ?? 1);
       }
       final aDate = _parseDate(a['applicationDate']);
       final bDate = _parseDate(b['applicationDate']);
@@ -1035,17 +1082,6 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
         return AppColors.slateGreyDark;
       default:
         return AppColors.deepPurple;
-    }
-  }
-
-  Color _priorityColor(String priority) {
-    switch (priority) {
-      case 'High':
-        return AppColors.redError;
-      case 'Low':
-        return AppColors.forestGreen;
-      default:
-        return AppColors.goldenrodYellow;
     }
   }
 
@@ -1295,7 +1331,6 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
                       value: 'Recent', child: Text('Recently applied')),
                   PopupMenuItem(
                       value: 'Deadline', child: Text('Nearest deadline')),
-                  PopupMenuItem(value: 'Priority', child: Text('Priority')),
                   PopupMenuItem(value: 'Name', child: Text('Company name')),
                 ],
               ),
@@ -1466,15 +1501,12 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
     final position = job['position']?.toString() ?? '';
     final applicationDate = job['applicationDate']?.toString() ?? '';
     final deadline = job['deadline']?.toString() ?? '';
-    final location = job['location']?.toString() ?? '';
     final websiteUrl = job['websiteUrl']?.toString() ?? '';
     final notes = job['notes']?.toString() ?? '';
     final status = job['status']?.toString() ?? 'Applied';
-    final priority = job['priority']?.toString() ?? 'Medium';
     final attachments = _normaliseAttachments(job);
     final days = _daysUntil(deadline);
     final statusColor = _statusColor(status);
-    final priorityColor = _priorityColor(priority);
     final hasAttachments = attachments.isNotEmpty;
 
     return Card(
@@ -1558,18 +1590,7 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
                 ],
               ),
               const SizedBox(height: 11),
-              Wrap(
-                spacing: 7,
-                runSpacing: 6,
-                children: [
-                  _tag(label: status, color: statusColor, icon: Icons.circle),
-                  _tag(
-                    label: '$priority priority',
-                    color: priorityColor,
-                    icon: Icons.flag_rounded,
-                  ),
-                ],
-              ),
+              _tag(label: status, color: statusColor, icon: Icons.circle),
               const SizedBox(height: 13),
               ClipRRect(
                 borderRadius: BorderRadius.circular(8),
@@ -1588,8 +1609,6 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
                   if (applicationDate.isNotEmpty)
                     _meta(Icons.event_available_outlined,
                         _displayDate(applicationDate)),
-                  if (location.isNotEmpty)
-                    _meta(Icons.location_on_outlined, location),
                   if (deadline.isNotEmpty)
                     _meta(
                       days != null && days < 0
@@ -1612,14 +1631,34 @@ class _JobTrackerPageState extends State<JobTrackerPage> {
               ),
               if (notes.isNotEmpty) ...[
                 const SizedBox(height: 11),
-                Text(
-                  notes,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    height: 1.35,
-                    color: AppColors.mediumGrey,
+                InkWell(
+                  onTap: () => _showNotesEditor(job),
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.notes_outlined,
+                          size: 15,
+                          color: AppColors.mediumGrey,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            notes,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              height: 1.35,
+                              color: AppColors.mediumGrey,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
