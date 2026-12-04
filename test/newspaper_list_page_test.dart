@@ -108,7 +108,10 @@ void main() {
     final remaining =
         json.decode(prefs.getString('customNewspapers')!) as List<dynamic>;
     expect(remaining, isEmpty);
-    expect(prefs.getStringList('hiddenNewspapers'), contains(url));
+    final hidden =
+        json.decode(prefs.getString('hiddenNewspapers')!) as List<dynamic>;
+    expect(hidden, hasLength(1));
+    expect((hidden.first as Map<String, dynamic>)['url'], url);
 
     final undo = tester.widget<SnackBarAction>(find.byType(SnackBarAction));
     expect(undo.label, 'Undo');
@@ -124,14 +127,23 @@ void main() {
     expect(find.text('My Custom News'), findsOneWidget);
   });
 
-  testWidgets('hidden sources can be restored from the app bar',
+  testWidgets('hidden sources are listed and restored one by one',
       (tester) async {
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
     const url = 'https://example.com/rss.xml';
     SharedPreferences.setMockInitialValues(<String, Object>{
-      'customNewspapers': json.encode([
-        <String, dynamic>{'name': 'My Custom News', 'url': url},
+      'hiddenNewspapers': json.encode([
+        <String, dynamic>{
+          'id': 'custom_${url}_0',
+          'name': 'My Custom News',
+          'url': url,
+          'source': 'custom',
+          'favorite': false,
+        },
       ]),
-      'hiddenNewspapers': <String>[url],
     });
 
     await tester.pumpWidget(const MaterialApp(home: NewspaperListPage()));
@@ -140,17 +152,106 @@ void main() {
     }
 
     expect(find.text('My Custom News'), findsNothing);
-    expect(find.byTooltip('Restore hidden sources'), findsOneWidget);
+    expect(find.byTooltip('Hidden news sources'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Restore hidden sources'));
+    await tester.tap(find.byTooltip('Hidden news sources'));
     await tester.pumpAndSettle();
-    expect(find.text('Restore hidden sources?'), findsOneWidget);
+    expect(find.text('Hidden news sources'), findsOneWidget);
+    expect(find.text('My Custom News'), findsOneWidget);
 
-    await tester.tap(find.text('Restore all'));
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.widgetWithText(TextButton, 'Restore'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
 
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getStringList('hiddenNewspapers'), isEmpty);
+    expect(json.decode(prefs.getString('hiddenNewspapers')!) as List<dynamic>,
+        isEmpty);
+    final custom =
+        json.decode(prefs.getString('customNewspapers')!) as List<dynamic>;
+    expect(custom, hasLength(1));
     expect(find.text('My Custom News'), findsOneWidget);
+  });
+
+  testWidgets('the same url cannot be added twice', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: NewspaperListPage()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    for (final name in <String>['First Source', 'Second Source']) {
+      await tester.tap(find.byTooltip('Add custom news'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.at(0), name);
+      await tester.enterText(fields.at(1), 'https://example.com/rss.xml');
+      await tester.tap(find.text('Add'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    expect(
+      find.text('This news source is already in your list'),
+      findsOneWidget,
+    );
+    final prefs = await SharedPreferences.getInstance();
+    final custom =
+        json.decode(prefs.getString('customNewspapers')!) as List<dynamic>;
+    expect(custom, hasLength(1));
+  });
+
+  testWidgets('removing one duplicate entry keeps the other', (tester) async {
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    const url = 'https://example.com/rss.xml';
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'customNewspapers': json.encode([
+        <String, dynamic>{'id': 'first', 'name': 'First Source', 'url': url},
+        <String, dynamic>{'id': 'second', 'name': 'Second Source', 'url': url},
+      ]),
+    });
+
+    await tester.pumpWidget(const MaterialApp(home: NewspaperListPage()));
+    for (var i = 0;
+        i < 30 && find.text('First Source').evaluate().isEmpty;
+        i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('First Source'), findsOneWidget);
+    expect(find.text('Second Source'), findsOneWidget);
+
+    final keys = find
+        .byType(Dismissible)
+        .evaluate()
+        .map((element) => (element.widget as Dismissible).key)
+        .toList();
+    expect(keys, contains(const ValueKey<String>('first')));
+    expect(keys, contains(const ValueKey<String>('second')));
+
+    final firstIndex = keys.indexOf(const ValueKey<String>('first'));
+    await tester.timedDrag(
+      find.byType(Dismissible).at(firstIndex),
+      const Offset(-400, 0),
+      const Duration(milliseconds: 100),
+    );
+    for (var i = 0;
+        i < 20 && find.text('Remove news source?').evaluate().isEmpty;
+        i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Remove'));
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.text('First Source'), findsNothing);
+    expect(find.text('Second Source'), findsOneWidget);
+    final prefs = await SharedPreferences.getInstance();
+    final remaining =
+        json.decode(prefs.getString('customNewspapers')!) as List<dynamic>;
+    expect(remaining, hasLength(1));
+    expect((remaining.first as Map<String, dynamic>)['name'], 'Second Source');
   });
 }

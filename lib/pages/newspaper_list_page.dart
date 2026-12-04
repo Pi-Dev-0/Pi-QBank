@@ -31,7 +31,7 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
   List<Map<String, dynamic>> newsChannels = [];
   List<Map<String, dynamic>> _customNewsChannels = [];
   Set<String> _favoriteNewspapers = {};
-  Set<String> _hiddenNewspapers = {};
+  List<Map<String, dynamic>> _hiddenNewspapers = [];
   bool _isLoading = true;
   String? _errorMessage;
 
@@ -52,12 +52,15 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
 
         if (!mounted) return;
         setState(() {
-          newsChannels =
-              data.where((item) => item['Type'] == 'News').map((item) {
+          final news = data.where((item) => item['Type'] == 'News').toList();
+          newsChannels = news.asMap().entries.map((entry) {
+            final index = entry.key;
+            final item = entry.value;
             return {
+              'id': 'server_${item['Link']}_$index',
               'name': item['Name'],
               'url': item['Link'],
-              'favicon': _getFaviconUrl(item['Link'])
+              'favicon': _getFaviconUrl(item['Link']),
             };
           }).toList();
           _isLoading = false;
@@ -86,9 +89,51 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
     setState(() {
       _favoriteNewspapers =
           _prefs.getStringList('favoriteNewspapers')?.toSet() ?? {};
-      _hiddenNewspapers =
-          _prefs.getStringList('hiddenNewspapers')?.toSet() ?? {};
+      _hiddenNewspapers = _loadHiddenNewspapers();
     });
+  }
+
+  /// Reads hidden sources, migrating the older URL-only format.
+  List<Map<String, dynamic>> _loadHiddenNewspapers() {
+    final raw = _prefs.getString('hiddenNewspapers');
+    if (raw == null) return [];
+    try {
+      final decoded = json.decode(raw);
+      if (decoded is! List) return [];
+      // Old versions stored a JSON list of plain URL strings.
+      if (decoded.isNotEmpty && decoded.first is String) {
+        return decoded
+            .whereType<String>()
+            .map((url) => <String, dynamic>{
+                  'id': url,
+                  'name': url,
+                  'url': url,
+                  'favicon': _getFaviconUrl(url),
+                  'source': 'server',
+                  'favorite': _favoriteNewspapers.contains(url),
+                })
+            .toList();
+      }
+      return decoded
+          .whereType<Map>()
+          .map((entry) {
+            final map = Map<String, dynamic>.from(entry);
+            return <String, dynamic>{
+              'id': map['id']?.toString() ?? map['url']?.toString() ?? '',
+              'name': map['name']?.toString() ?? 'News source',
+              'url': map['url']?.toString() ?? '',
+              'favicon': map['favicon']?.toString() ??
+                  _getFaviconUrl(
+                      map['url']?.toString() ?? 'https://example.com'),
+              'source': map['source']?.toString() ?? 'server',
+              'favorite': map['favorite'] == true,
+            };
+          })
+          .where((entry) => (entry['url'] as String).isNotEmpty)
+          .toList();
+    } catch (_) {
+      return [];
+    }
   }
 
   Future<void> _saveFavorites() async {
@@ -97,7 +142,7 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
   }
 
   Future<void> _saveHiddenNewspapers() async {
-    await _prefs.setStringList('hiddenNewspapers', _hiddenNewspapers.toList());
+    await _prefs.setString('hiddenNewspapers', json.encode(_hiddenNewspapers));
   }
 
   Future<void> _loadCustomNews() async {
@@ -107,12 +152,15 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
       try {
         final decoded = json.decode(raw);
         if (decoded is List) {
-          for (final entry in decoded) {
+          for (var index = 0; index < decoded.length; index++) {
+            final entry = decoded[index];
             if (entry is Map && entry['url'] is String) {
+              final url = entry['url'] as String;
               loaded.add({
+                'id': entry['id']?.toString() ?? 'custom_${url}_$index',
                 'name': (entry['name'] as String?) ?? 'Custom News',
-                'url': entry['url'] as String,
-                'favicon': _getFaviconUrl(entry['url'] as String),
+                'url': url,
+                'favicon': _getFaviconUrl(url),
               });
             }
           }
@@ -131,36 +179,79 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
   }
 
   void _addCustomNews(String name, String url) {
-    final isDuplicate = _customNewsChannels.any((c) => c['url'] == url);
-    if (isDuplicate) return;
+    final alreadyAdded = _customNewsChannels.any((c) => c['url'] == url) ||
+        newsChannels.any((c) => c['url'] == url);
+    if (alreadyAdded) {
+      _showMessage('This news source is already in your list');
+      return;
+    }
     setState(() {
+      _errorMessage = null;
       _customNewsChannels = [
         ..._customNewsChannels,
-        {'name': name, 'url': url, 'favicon': _getFaviconUrl(url)},
+        {
+          'id': 'custom_${url}_${DateTime.now().microsecondsSinceEpoch}',
+          'name': name,
+          'url': url,
+          'favicon': _getFaviconUrl(url),
+        },
       ];
     });
     _saveCustomNews();
     _saveWidgetNewspapers();
   }
 
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+      );
+  }
+
   bool _isCustomUrl(String url) =>
       _customNewsChannels.any((channel) => channel['url'] == url);
 
+  String _channelId(Map<String, dynamic> channel) =>
+      channel['id']?.toString() ?? channel['url'] as String;
+
+  bool _isHidden(Map<String, dynamic> channel) {
+    final id = _channelId(channel);
+    final url = channel['url'] as String;
+    return _hiddenNewspapers.any((entry) =>
+        entry['id'] == id ||
+        (entry['id'] == entry['url'] && entry['url'] == url));
+  }
+
   Future<void> _removeChannel(Map<String, dynamic> channel) async {
+    final id = _channelId(channel);
     final url = channel['url'] as String;
     final name = channel['name']?.toString() ?? 'Source';
+    final isCustom = _isCustomUrl(url);
+    final hiddenEntry = <String, dynamic>{
+      'id': id,
+      'name': name,
+      'url': url,
+      'favicon': channel['favicon']?.toString() ?? _getFaviconUrl(url),
+      'source': isCustom ? 'custom' : 'server',
+      'favorite': _favoriteNewspapers.contains(url),
+    };
     final snapshot = _RemovedChannelSnapshot(
       List<Map<String, dynamic>>.from(_customNewsChannels),
       Set<String>.from(_favoriteNewspapers),
-      Set<String>.from(_hiddenNewspapers),
+      List<Map<String, dynamic>>.from(_hiddenNewspapers),
     );
 
     setState(() {
       _favoriteNewspapers.remove(url);
-      _hiddenNewspapers.add(url);
-      if (_isCustomUrl(url)) {
-        _customNewsChannels =
-            _customNewsChannels.where((item) => item['url'] != url).toList();
+      if (!_hiddenNewspapers.any((entry) => entry['id'] == id)) {
+        _hiddenNewspapers = [..._hiddenNewspapers, hiddenEntry];
+      }
+      if (isCustom) {
+        _customNewsChannels = _customNewsChannels
+            .where((item) => _channelId(item) != id)
+            .toList();
       }
     });
     await _saveFavorites();
@@ -192,31 +283,102 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
     await _saveCustomNews();
     await _saveFavorites();
     await _saveHiddenNewspapers();
-    await _saveWidgetNewspapers();
+    _saveWidgetNewspapers();
   }
 
-  Future<void> _restoreAllHidden() async {
-    final confirmed = await showDialog<bool>(
+  /// Shows every hidden source so the user can restore them one at a time.
+  void _showRestoreHiddenSheet() {
+    showModalBottomSheet<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Restore hidden sources?'),
-        content: const Text('All sources you swiped away will appear again.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Restore all'),
-          ),
-        ],
+      isScrollControlled: true,
+      backgroundColor: AppColors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 16, 20, 8),
+              child: Text(
+                'Hidden news sources',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20),
+              child: Text(
+                'Tap restore to bring a source back to your list.',
+                style: TextStyle(fontSize: 12, color: AppColors.mediumGrey),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: _hiddenNewspapers.length,
+                separatorBuilder: (_, __) => const Divider(height: 1),
+                itemBuilder: (context, index) {
+                  final entry = _hiddenNewspapers[index];
+                  return ListTile(
+                    leading: const Icon(Icons.newspaper_outlined,
+                        color: AppColors.deepPurple),
+                    title: Text(
+                      entry['name']?.toString() ?? 'News source',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      entry['url']?.toString() ?? '',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: TextButton(
+                      onPressed: () {
+                        Navigator.pop(sheetContext);
+                        _restoreHiddenEntry(entry);
+                      },
+                      child: const Text('Restore'),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
       ),
     );
-    if (confirmed != true || !mounted) return;
-    setState(() => _hiddenNewspapers.clear());
+  }
+
+  Future<void> _restoreHiddenEntry(Map<String, dynamic> entry) async {
+    final id = entry['id']?.toString() ?? entry['url']?.toString() ?? '';
+    final url = entry['url']?.toString() ?? '';
+    if (url.isEmpty) return;
+
+    setState(() {
+      _errorMessage = null;
+      _hiddenNewspapers =
+          _hiddenNewspapers.where((item) => _channelId(item) != id).toList();
+      if (entry['source'] == 'custom' &&
+          !_customNewsChannels.any((item) => _channelId(item) == id)) {
+        _customNewsChannels = [
+          ..._customNewsChannels,
+          {
+            'id': id,
+            'name': entry['name'] ?? 'Custom News',
+            'url': url,
+            'favicon': entry['favicon'] ?? _getFaviconUrl(url),
+          },
+        ];
+      }
+      if (entry['favorite'] == true) _favoriteNewspapers.add(url);
+    });
     await _saveHiddenNewspapers();
-    await _saveWidgetNewspapers();
+    await _saveCustomNews();
+    await _saveFavorites();
+    _saveWidgetNewspapers();
+    _showMessage('Source restored');
   }
 
   Future<void> _showAddCustomNewsDialog() async {
@@ -304,10 +466,7 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
     final allChannels = <Map<String, dynamic>>[
       ...newsChannels,
       ..._customNewsChannels.map((c) => Map<String, dynamic>.from(c)),
-    ]
-        .where(
-            (channel) => !_hiddenNewspapers.contains(channel['url'] as String))
-        .toList();
+    ].where((channel) => !_isHidden(channel)).toList();
 
     final widgetChannels = await Future.wait(allChannels.map((channel) async {
       final url = channel['url'] as String;
@@ -359,7 +518,7 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
     final List<Map<String, dynamic>> nonFavoriteChannels = [];
 
     for (var channel in allChannels) {
-      if (_hiddenNewspapers.contains(channel['url']!)) continue;
+      if (_isHidden(channel)) continue;
       if (_favoriteNewspapers.contains(channel['url']!)) {
         favoriteChannels.add(channel);
       } else {
@@ -380,9 +539,9 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
         actions: [
           if (_hiddenNewspapers.isNotEmpty)
             IconButton(
-              tooltip: 'Restore hidden sources',
+              tooltip: 'Hidden news sources',
               icon: const Icon(Icons.restore_rounded),
-              onPressed: _restoreAllHidden,
+              onPressed: _showRestoreHiddenSheet,
             ),
           IconButton(
             tooltip: 'Add custom news',
@@ -403,9 +562,7 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
                     final isFavorite =
                         _favoriteNewspapers.contains(channel['url']!);
                     return Dismissible(
-                      key: ValueKey(
-                        '${_isCustomUrl(channel['url'] as String) ? 'custom' : 'server'}_${channel['url']}',
-                      ),
+                      key: ValueKey(_channelId(channel)),
                       direction: DismissDirection.endToStart,
                       background: Container(
                         alignment: Alignment.centerRight,
@@ -532,5 +689,5 @@ class _RemovedChannelSnapshot {
 
   final List<Map<String, dynamic>> custom;
   final Set<String> favorites;
-  final Set<String> hidden;
+  final List<Map<String, dynamic>> hidden;
 }
