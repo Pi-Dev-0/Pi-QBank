@@ -635,32 +635,41 @@ Respond in the following JSON format:
         children: [
           _sectionHeader(Icons.tune_rounded, 'Question Configuration'),
           const SizedBox(height: 12),
-          _buildStylishDropdown(
-            label: 'Question Type',
-            icon: Icons.assignment_outlined,
-            value: _selectedQuestionType,
-            items: const [
-              'Short Question',
-              'Quiz Test',
-              'Broad Question',
-              'MCQ',
-              'Fill In the Blanks',
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _buildStylishDropdown(
+                  label: 'Question Type',
+                  icon: Icons.assignment_outlined,
+                  value: _selectedQuestionType,
+                  items: const [
+                    'Short Question',
+                    'Quiz Test',
+                    'Broad Question',
+                    'MCQ',
+                    'Fill In the Blanks',
+                  ],
+                  onChanged: (String? newValue) {
+                    setState(() => _selectedQuestionType = newValue);
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _buildStylishDropdown(
+                  label: 'Select Language',
+                  icon: Icons.language_outlined,
+                  value: _selectedLanguage,
+                  items: const ['English', 'বাংলা'],
+                  onChanged: (String? newValue) {
+                    if (newValue != null) {
+                      setState(() => _selectedLanguage = newValue);
+                    }
+                  },
+                ),
+              ),
             ],
-            onChanged: (String? newValue) {
-              setState(() => _selectedQuestionType = newValue);
-            },
-          ),
-          const SizedBox(height: 10),
-          _buildStylishDropdown(
-            label: 'Select Language',
-            icon: Icons.language_outlined,
-            value: _selectedLanguage,
-            items: const ['English', 'বাংলা'],
-            onChanged: (String? newValue) {
-              if (newValue != null) {
-                setState(() => _selectedLanguage = newValue);
-              }
-            },
           ),
           const SizedBox(height: 10),
           _buildModeSelector(),
