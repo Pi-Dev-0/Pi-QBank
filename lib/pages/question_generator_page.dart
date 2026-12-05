@@ -219,9 +219,23 @@ class _QuestionGeneratorPageState extends State<QuestionGeneratorPage>
     final String customInstruction =
         customCommand.isNotEmpty ? '$customCommand. ' : '';
 
+    final String qualityRules = _selectedLanguage == 'বাংলা'
+        ? 'গুরুত্বপূর্ণ নির্দেশনা: ছবিটি একটি প্রশ্নপত্র/পাঠ্যবস্তু। ছবির বিন্যাস, পৃষ্ঠা, প্রশ্ন নম্বর, "(ক)/(খ)" অংশ, বা "কতটি বাক্য/শূন্যস্থান" নিয়ে প্রশ্ন করবেন না। '
+            'বদলে ছবির আসল বিষয়বস্তু (ব্যাকরণের বাক্য, শব্দ, নিয়ম, গণিতের সমস্যা, তথ্য) পড়ে সেই বিষয়ের নতুন পরীক্ষার প্রশ্ন তৈরি করুন। '
+            'প্রতিটি প্রশ্ন নিজেই সম্পূর্ণ হতে হবে—প্রশ্নটি বুঝতে ছবি দেখতে হবে না; প্রয়োজনীয় বাক্য/শব্দ/সমস্যাটি প্রশ্নের ভেতরেই উদ্ধৃত করুন। '
+            'খারাপ উদাহরণ (কখনো লিখবেন না): "১ নং প্রশ্নের প্রথম অংশে মোট কতটি বাক্য দেওয়া আছে?", "২ নং প্রশ্নের (ক) অংশে Water শব্দটি কোন parts of speech?", "ডান পাশের পৃষ্ঠায় কোন বিষয়ের প্রশ্ন দেখা যাচ্ছে?"। '
+            'ভালো উদাহরণ: "‘Water the plants.’ বাক্যে ‘Water’ শব্দটি কোন parts of speech হিসেবে ব্যবহৃত হয়েছে?"। '
+            'বিকল্পগুলো একই ধরনের ও বিশ্বাসযোগ্য হতে হবে এবং কেবল একটি সঠিক উত্তর থাকবে। সঠিক উত্তর যাচাই করুন। '
+        : 'CRITICAL QUALITY RULES: The image is a question paper / study material. NEVER ask about the image itself, the page, question numbers, parts like "(a)/(b)", or counts such as "how many sentences/blanks are shown". '
+            'Instead, read the actual SUBJECT CONTENT in the image (grammar sentences, words, rules, math problems, facts) and create NEW exam questions that test that knowledge. '
+            'Every question must be fully self-contained—understandable without seeing the image; quote the sentence, word, or full problem inside the question. '
+            'BAD examples (never write these): "How many sentences are in part 1 of question 1?", "In part (a) of question 2, what part of speech is Water?", "Which subject is shown on the right page?". '
+            'GOOD example: "In the sentence \'Water the plants.\', what part of speech is the word \'Water\'?". '
+            'All distractors must be plausible and of the same category, with exactly one correct answer. Always verify the correct answer. ';
+
     String topicInstruction = _selectedLanguage == 'বাংলা'
-        ? 'এই $imageContext উপর ভিত্তি করে একটি উপযুক্ত বিষয় বা শিরোনাম তৈরি করুন এবং আপনার প্রতিক্রিয়ার শুরুতে "বিষয়:" দিয়ে শুরু করুন। তারপর, '
-        : 'Generate a suitable topic or title based on $imageContext and start your response with "Topic: [Your Topic]". Then, ';
+        ? '$qualityRulesএই $imageContext উপর ভিত্তি করে একটি উপযুক্ত বিষয় বা শিরোনাম তৈরি করুন এবং আপনার প্রতিক্রিয়ার শুরুতে "বিষয়:" দিয়ে শুরু করুন। তারপর, '
+        : '${qualityRules}Generate a suitable topic or title based on $imageContext and start your response with "Topic: [Your Topic]". Then, ';
 
     switch (questionType) {
       case 'Short Question':
@@ -245,28 +259,61 @@ class _QuestionGeneratorPageState extends State<QuestionGeneratorPage>
         }
         return '$topicInstruction$languageInstruction$customInstruction Generate $questionsCount fill-in-the-blank questions about $imageContext. Each question must contain _____ and the next line must start with "Answer:" followed by the correct answer.';
       case 'MCQ':
-        final String mcqLanguageInstruction = _selectedLanguage == 'বাংলা'
-            ? 'Generate questions and answers strictly in Bengali (Bangla) language.'
-            : 'Generate questions and answers strictly in English language.';
-        return '''
-$mcqLanguageInstruction $customInstruction Generate $questionsCount multiple choice questions about $imageContext with 4 options each.
-Each question must also include the correct answer.
-Respond in the following JSON format:
+        if (_selectedLanguage == 'বাংলা') {
+          return '''
+$qualityRulesআপনি একজন অভিজ্ঞ মাধ্যমিক পরীক্ষার প্রশ্ন প্রণেতা। সংযুক্ত ছবি(গুলি) প্রশ্নপত্রের পৃষ্ঠা; সেখানকার আসল বিষয়বস্তু (ব্যাকরণ, শব্দভাণ্ডার, গণিত ইত্যাদি) পড়ে $questionsCount টি উচ্চমানের MCQ তৈরি করুন।
 
+অতিরিক্ত নিয়ম:
+- কোনো প্রশ্নেই "ছবি", "পৃষ্ঠা", "প্রশ্ন নম্বর", "(ক)/(খ) অংশ" বা "কতটি বাক্য/শূন্যস্থান" এর উল্লেখ থাকবে না।
+- বাংলা প্রশ্ন লিখুন, কিন্তু ইংরেজি বাক্য/শব্দ মূল ইংরেজি রূপেই উদ্ধৃত করুন (যেমন 'Water the plants.')।
+- ৪টি বিকল্প (1-4) একই শ্রেণির ও বিশ্বাসযোগ্য; কেবল একটি সঠিক। হিসাব/ব্যাকরণ যাচাই করুন।
+
+অনুকরণীয় উদাহরণ (কপি করবেন না):
 {
-  "topic": "A concise topic/title for these MCQs in $_selectedLanguage",
+  "topic": "ব্যাকরণ ও গণিত",
   "questions": [
     {
-      "question": "Question text?",
-      "options": {
-        "A": "Option A",
-        "B": "Option B",
-        "C": "Option C",
-        "D": "Option D"
-      },
-      "correct_answer": "A"
-    },
-    ...
+      "question": "'Water the plants.' বাক্যে 'Water' শব্দটি কোন parts of speech হিসেবে ব্যবহৃত হয়েছে?",
+      "options": {"1": "Noun", "2": "Verb", "3": "Adjective", "4": "Adverb"},
+      "correct_answer": "2"
+    }
+  ]
+}
+
+$customInstructionএখন কেবল নিচের JSON-এ $questionsCount টি প্রশ্ন দিন (markdown বা ব্যাখ্যা ছাড়া):
+{
+  "topic": "বিষয়ের সংক্ষিপ্ত শিরোনাম",
+  "questions": [
+    {"question": "...", "options": {"1": "...", "2": "...", "3": "...", "4": "..."}, "correct_answer": "1"}
+  ]
+}
+''';
+        }
+        return '''
+${qualityRules}You are an expert exam question setter. The attached image(s) are pages of a question paper; study their actual SUBJECT CONTENT (grammar sentences, vocabulary, rules, math problems, facts) and create $questionsCount high-quality multiple-choice questions.
+
+Additional rules:
+- Never mention the image, page, question numbers, parts (a)/(b), or how many sentences/blanks are shown.
+- Each question must quote the exact sentence, word, or complete problem so it stands alone.
+- Provide 4 plausible options of the same category, with exactly one correct answer. Verify the answer yourself.
+
+Example to imitate (do not copy):
+{
+  "topic": "Grammar and Mathematics",
+  "questions": [
+    {
+      "question": "In the sentence 'Water the plants.', what part of speech is the word 'Water'?",
+      "options": {"1": "Noun", "2": "Verb", "3": "Adjective", "4": "Adverb"},
+      "correct_answer": "2"
+    }
+  ]
+}
+
+${customInstruction}Now return ONLY the following JSON with $questionsCount questions (no markdown, no explanation):
+{
+  "topic": "Short subject title",
+  "questions": [
+    {"question": "...", "options": {"1": "...", "2": "...", "3": "...", "4": "..."}, "correct_answer": "1"}
   ]
 }
 ''';
