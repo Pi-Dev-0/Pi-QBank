@@ -632,6 +632,7 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
       backgroundColor: AppColors.lightBlueGrey, // Softer background color
       appBar: CustomAppBar(
         title: 'Select News Provider',
+        titleWidget: const SizedBox.shrink(),
         actions: [
           if (_hiddenNewspapers.isNotEmpty)
             IconButton(
