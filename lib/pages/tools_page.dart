@@ -11,6 +11,7 @@ import '../widgets/app_drawer.dart';
 import 'package:pi_qbank/pages/reading_progress_page.dart';
 import 'package:pi_qbank/pages/study_routine_page.dart';
 import 'package:pi_qbank/pages/calculator_page.dart';
+import 'package:pi_qbank/pages/backup_restore_page.dart';
 import 'package:pi_qbank/models/tool_item.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
@@ -169,6 +170,20 @@ class _ToolsPageState extends State<ToolsPage> {
             context,
             MaterialPageRoute(
               builder: (context) => const CalculatorPage(),
+            ),
+          );
+        },
+      ),
+      ToolItem(
+        icon: Icons.backup_outlined,
+        title: 'Backup & Restore',
+        description: 'Universal backup of all your app data and settings',
+        accentColor: Colors.teal,
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => const BackupRestorePage(),
             ),
           );
         },

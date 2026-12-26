@@ -1,14 +1,164 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pi_qbank/pages/newspaper_list_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// Deterministic fake for the Apps Script provider registry and favicons.
+class _FakeHttpOverrides extends HttpOverrides {
+  _FakeHttpOverrides();
+
+  bool failProviders = false;
+  List<Map<String, dynamic>>? providers;
+
+  static const _defaultProviders = <Map<String, dynamic>>[
+    {
+      'Name': 'First News',
+      'Link': 'https://first.example.com/',
+      'Type': 'News',
+    },
+    {
+      'Name': 'Second News',
+      'Link': 'https://second.example.com/',
+      'Type': 'News',
+    },
+    {
+      'Name': 'An Edu Link',
+      'Link': 'https://edu.example.com/',
+      'Type': 'Edu',
+    },
+  ];
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      _FakeHttpClient(this);
+}
+
+class _FakeHttpClient implements HttpClient {
+  _FakeHttpClient(this._overrides);
+
+  final _FakeHttpOverrides _overrides;
+
+  @override
+  Future<HttpClientRequest> openUrl(String method, Uri url) async =>
+      _FakeHttpClientRequest(_overrides, url);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _FakeHttpClientRequest implements HttpClientRequest {
+  _FakeHttpClientRequest(this._overrides, this.uri);
+
+  final _FakeHttpOverrides _overrides;
+
+  @override
+  final Uri uri;
+
+  @override
+  final HttpHeaders headers = _FakeHttpHeaders();
+
+  @override
+  Future<void> addStream(Stream<List<int>> stream) async {
+    await stream.drain<void>();
+  }
+
+  @override
+  Future<HttpClientResponse> close() async {
+    if (uri.toString() == NewspaperListPage.kAppScriptUrl) {
+      if (_overrides.failProviders) {
+        return _FakeHttpClientResponse(500, 'Server error');
+      }
+      final body = json
+          .encode(_overrides.providers ?? _FakeHttpOverrides._defaultProviders);
+      return _FakeHttpClientResponse(200, body);
+    }
+    return _FakeHttpClientResponse(404, '');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _FakeHttpHeaders implements HttpHeaders {
+  final Map<String, List<String>> _values = {};
+
+  @override
+  void set(String name, Object value, {bool preserveHeaderCase = false}) {
+    _values[name.toLowerCase()] = [value.toString()];
+  }
+
+  @override
+  List<String>? operator [](String name) => _values[name.toLowerCase()];
+
+  @override
+  void forEach(void Function(String name, List<String> values) action) {
+    _values.forEach(action);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _FakeHttpClientResponse implements HttpClientResponse {
+  _FakeHttpClientResponse(this.statusCode, this._body);
+
+  @override
+  final int statusCode;
+
+  final String _body;
+
+  @override
+  final HttpHeaders headers = _FakeHttpHeaders();
+
+  Stream<List<int>> get content => Stream.value(utf8.encode(_body));
+
+  @override
+  StreamSubscription<List<int>> listen(
+    void Function(List<int> data)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) =>
+      content.listen(onData,
+          onError: onError, onDone: onDone, cancelOnError: cancelOnError);
+
+  @override
+  int get contentLength => utf8.encode(_body).length;
+
+  @override
+  HttpClientResponseCompressionState get compressionState =>
+      HttpClientResponseCompressionState.notCompressed;
+
+  @override
+  bool get isRedirect => false;
+
+  @override
+  bool get persistentConnection => false;
+
+  @override
+  List<RedirectInfo> get redirects => const [];
+
+  @override
+  String get reasonPhrase => statusCode == 200 ? 'OK' : 'Error';
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
 void main() {
+  late _FakeHttpOverrides httpOverrides;
+
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
+    httpOverrides = _FakeHttpOverrides();
+    HttpOverrides.global = httpOverrides;
   });
+
+  tearDown(() => HttpOverrides.global = null);
 
   testWidgets('the add custom news action opens the dialog and saves a source',
       (tester) async {
@@ -253,5 +403,117 @@ void main() {
         json.decode(prefs.getString('customNewspapers')!) as List<dynamic>;
     expect(remaining, hasLength(1));
     expect((remaining.first as Map<String, dynamic>)['name'], 'Second Source');
+  });
+
+  testWidgets('loads new providers from the registry and caches them',
+      (tester) async {
+    httpOverrides.providers = [
+      ..._FakeHttpOverrides._defaultProviders,
+      {
+        'Name': 'Brand New News',
+        'Link': 'https://brandnew.example.com/',
+        'Type': 'News',
+      },
+    ];
+
+    await tester.pumpWidget(const MaterialApp(home: NewspaperListPage()));
+    for (var i = 0;
+        i < 30 && find.text('Brand New News').evaluate().isEmpty;
+        i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.text('Brand New News'), findsOneWidget);
+    expect(find.text('An Edu Link'), findsNothing);
+    final prefs = await SharedPreferences.getInstance();
+    final cached = json.decode(prefs.getString('cachedNewsProviders')!) as List;
+    expect(cached, hasLength(3));
+  });
+
+  testWidgets('shows cached providers and a retry banner when fetch fails',
+      (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'cachedNewsProviders': json.encode([
+        {
+          'name': 'Cached Provider',
+          'url': 'https://cached.example.com/',
+        },
+      ]),
+    });
+    httpOverrides.failProviders = true;
+
+    await tester.pumpWidget(const MaterialApp(home: NewspaperListPage()));
+    for (var i = 0;
+        i < 30 && find.textContaining('Could not refresh').evaluate().isEmpty;
+        i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.text('Cached Provider'), findsOneWidget);
+    expect(find.textContaining('Could not refresh news providers'),
+        findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+
+    // Retry recovers once the network is back.
+    httpOverrides.failProviders = false;
+    await tester.tap(find.text('Retry'));
+    for (var i = 0; i < 30 && find.text('First News').evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('First News'), findsOneWidget);
+    expect(find.textContaining('Could not refresh'), findsNothing);
+  });
+
+  testWidgets('refresh action reloads providers added to the registry',
+      (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: NewspaperListPage()));
+    for (var i = 0; i < 30 && find.text('First News').evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Added Later'), findsNothing);
+
+    httpOverrides.providers = [
+      ..._FakeHttpOverrides._defaultProviders,
+      {
+        'Name': 'Added Later',
+        'Link': 'https://later.example.com/',
+        'Type': 'News',
+      },
+    ];
+    await tester.drag(find.byType(RefreshIndicator), const Offset(0, 300));
+    for (var i = 0;
+        i < 40 && find.text('Added Later').evaluate().isEmpty;
+        i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Added Later'), findsOneWidget);
+    expect(find.byTooltip('Refresh news providers'), findsNothing);
+  });
+
+  testWidgets('legacy index-based hidden server entry survives reordering',
+      (tester) async {
+    const url = 'https://first.example.com/';
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'hiddenNewspapers': json.encode([
+        {
+          'id': 'server_${url}_7',
+          'name': 'First News',
+          'url': url,
+          'source': 'server',
+          'favorite': false,
+        },
+      ]),
+    });
+
+    await tester.pumpWidget(const MaterialApp(home: NewspaperListPage()));
+    for (var i = 0;
+        i < 30 && find.text('Second News').evaluate().isEmpty;
+        i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.text('First News'), findsNothing);
+    expect(find.text('Second News'), findsOneWidget);
+    expect(find.byTooltip('Hidden news sources'), findsOneWidget);
   });
 }

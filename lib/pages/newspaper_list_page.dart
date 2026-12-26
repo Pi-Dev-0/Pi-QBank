@@ -13,26 +13,37 @@ import 'package:pi_qbank/widgets/delete_confirmation_dialog.dart';
 class NewspaperListPage extends StatefulWidget {
   const NewspaperListPage({super.key});
 
+  static const String kAppScriptUrl =
+      'https://script.google.com/macros/s/AKfycbzMbcCYnPBv4hhpdAkAmPRbMoXraZevTZxSB-AuC7FxN_2KGJgJauycgFEWEwgPRIf7hQ/exec';
+
   @override
   State<NewspaperListPage> createState() => _NewspaperListPageState();
 }
 
 class _NewspaperListPageState extends State<NewspaperListPage> {
-  static const String kAppScriptUrl =
-      'https://script.google.com/macros/s/AKfycbzMbcCYnPBv4hhpdAkAmPRbMoXraZevTZxSB-AuC7FxN_2KGJgJauycgFEWEwgPRIf7hQ/exec';
+  static const String kAppScriptUrl = NewspaperListPage.kAppScriptUrl;
   static const MethodChannel _widgetChannel =
       MethodChannel('com.pi.mathematics/newspaper_widget');
+
+  static const String _cachedNewsKey = 'cachedNewsProviders';
+  static const Duration _fetchTimeout = Duration(seconds: 15);
 
   String _getFaviconUrl(String url) {
     final uri = Uri.parse(url);
     return 'https://www.google.com/s2/favicons?sz=64&domain=${uri.host}';
   }
 
+  /// Stable ID for a server source. Never include the list index: inserting
+  /// new providers into the Sheet shifts indices and would break saved
+  /// hidden-source entries.
+  String _serverChannelId(String url) => 'server_${Uri.encodeComponent(url)}';
+
   List<Map<String, dynamic>> newsChannels = [];
   List<Map<String, dynamic>> _customNewsChannels = [];
   Set<String> _favoriteNewspapers = {};
   List<Map<String, dynamic>> _hiddenNewspapers = [];
   bool _isLoading = true;
+  bool _isRefreshing = false;
   String? _errorMessage;
 
   @override
@@ -40,43 +51,107 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
     super.initState();
     _loadFavorites()
         .then((_) => _loadCustomNews())
+        .then((_) => _loadCachedNews())
         .then((_) => _fetchNewsChannels());
   }
 
-  Future<void> _fetchNewsChannels() async {
+  Future<void> _loadCachedNews() async {
+    final raw = _prefs.getString(_cachedNewsKey);
+    if (raw == null) return;
     try {
-      final response = await http.get(Uri.parse(kAppScriptUrl));
-
-      if (response.statusCode == 200) {
-        final List<dynamic> data = json.decode(response.body);
-
-        if (!mounted) return;
-        setState(() {
-          final news = data.where((item) => item['Type'] == 'News').toList();
-          newsChannels = news.asMap().entries.map((entry) {
-            final index = entry.key;
-            final item = entry.value;
-            return {
-              'id': 'server_${item['Link']}_$index',
-              'name': item['Name'],
-              'url': item['Link'],
-              'favicon': _getFaviconUrl(item['Link']),
+      final decoded = json.decode(raw);
+      if (decoded is! List) return;
+      final cached = decoded
+          .whereType<Map>()
+          .map((entry) {
+            final map = Map<String, dynamic>.from(entry);
+            final url = map['url']?.toString() ?? '';
+            if (url.isEmpty || (map['name']?.toString() ?? '').isEmpty) {
+              return null;
+            }
+            return <String, dynamic>{
+              'id': _serverChannelId(url),
+              'name': map['name'].toString(),
+              'url': url,
+              'favicon': map['favicon']?.toString() ?? _getFaviconUrl(url),
             };
-          }).toList();
-          _isLoading = false;
-        });
-        await _saveWidgetNewspapers();
-      } else {
-        throw Exception('Failed to load news channels');
+          })
+          .whereType<Map<String, dynamic>>()
+          .toList();
+      if (!mounted) return;
+      setState(() => newsChannels = cached);
+    } catch (_) {
+      // Ignore malformed cache; the fresh fetch will replace it.
+    }
+  }
+
+  Future<void> _saveCachedNews() async {
+    await _prefs.setString(
+      _cachedNewsKey,
+      json.encode(
+        newsChannels
+            .map((c) => {
+                  'name': c['name'],
+                  'url': c['url'],
+                  'favicon': c['favicon'],
+                })
+            .toList(),
+      ),
+    );
+  }
+
+  Future<void> _fetchNewsChannels() async {
+    if (!mounted) return;
+    setState(() {
+      _isRefreshing = true;
+      _errorMessage = null;
+    });
+    try {
+      final response =
+          await http.get(Uri.parse(kAppScriptUrl)).timeout(_fetchTimeout);
+
+      if (response.statusCode != 200) {
+        throw Exception(
+            'Failed to load news channels (HTTP ${response.statusCode})');
       }
+
+      final dynamic decoded = json.decode(response.body);
+      if (decoded is! List) {
+        throw const FormatException('Unexpected news provider response');
+      }
+
+      final channels = <Map<String, dynamic>>[];
+      final seenUrls = <String>{};
+      for (final item in decoded.whereType<Map<String, dynamic>>()) {
+        if (item['Type'] != 'News') continue;
+        final url = item['Link']?.toString().trim() ?? '';
+        final name = item['Name']?.toString().trim() ?? '';
+        if (url.isEmpty || name.isEmpty || !seenUrls.add(url)) continue;
+        channels.add({
+          'id': _serverChannelId(url),
+          'name': name,
+          'url': url,
+          'favicon': _getFaviconUrl(url),
+        });
+      }
+
+      if (!mounted) return;
+      setState(() {
+        newsChannels = channels;
+        _errorMessage = null;
+        _isLoading = false;
+        _isRefreshing = false;
+      });
+      await _saveCachedNews();
+      await _saveWidgetNewspapers();
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        // Keep local/custom sources usable while offline.
-        if (newsChannels.isEmpty && _customNewsChannels.isEmpty) {
-          _errorMessage = e.toString();
-        }
+        // Keep cached/custom sources usable, but always tell the user the
+        // provider list could not be refreshed and offer a retry.
+        _errorMessage = 'Could not refresh news providers: $e';
         _isLoading = false;
+        _isRefreshing = false;
       });
     }
   }
@@ -93,7 +168,19 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
     });
   }
 
-  /// Reads hidden sources, migrating the older URL-only format.
+  /// Normalises legacy hidden IDs (plain URL or `server_<url>_<index>`) to
+  /// the stable ID used for current sources.
+  String _normaliseHiddenId(String id, String url) {
+    if (url.isEmpty) return id;
+    if (id == url || id.startsWith('server_$url')) {
+      return _serverChannelId(url);
+    }
+    // Legacy custom entries (`custom_<url>_<index>`) stay keyed by their ID.
+    if (id.startsWith('custom_$url')) return id;
+    return id;
+  }
+
+  /// Reads hidden sources, migrating the older URL-only and index-based formats.
   List<Map<String, dynamic>> _loadHiddenNewspapers() {
     final raw = _prefs.getString('hiddenNewspapers');
     if (raw == null) return [];
@@ -104,8 +191,9 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
       if (decoded.isNotEmpty && decoded.first is String) {
         return decoded
             .whereType<String>()
+            .where((url) => url.isNotEmpty)
             .map((url) => <String, dynamic>{
-                  'id': url,
+                  'id': _serverChannelId(url),
                   'name': url,
                   'url': url,
                   'favicon': _getFaviconUrl(url),
@@ -118,13 +206,14 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
           .whereType<Map>()
           .map((entry) {
             final map = Map<String, dynamic>.from(entry);
+            final url = map['url']?.toString() ?? '';
+            final id = map['id']?.toString() ?? url;
             return <String, dynamic>{
-              'id': map['id']?.toString() ?? map['url']?.toString() ?? '',
+              'id': _normaliseHiddenId(id, url),
               'name': map['name']?.toString() ?? 'News source',
-              'url': map['url']?.toString() ?? '',
+              'url': url,
               'favicon': map['favicon']?.toString() ??
-                  _getFaviconUrl(
-                      map['url']?.toString() ?? 'https://example.com'),
+                  _getFaviconUrl(url.isEmpty ? 'https://example.com' : url),
               'source': map['source']?.toString() ?? 'server',
               'favorite': map['favorite'] == true,
             };
@@ -219,9 +308,14 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
   bool _isHidden(Map<String, dynamic> channel) {
     final id = _channelId(channel);
     final url = channel['url'] as String;
-    return _hiddenNewspapers.any((entry) =>
-        entry['id'] == id ||
-        (entry['id'] == entry['url'] && entry['url'] == url));
+    final isServer = id.startsWith('server_');
+    return _hiddenNewspapers.any((entry) {
+      if (entry['id'] == id) return true;
+      // Server sources are keyed by URL so Sheet reordering cannot hide or
+      // unhide them. Custom entries may share a URL, so keep matching them
+      // strictly by their unique ID.
+      return isServer && entry['url'] == url;
+    });
   }
 
   Future<void> _removeChannel(Map<String, dynamic> channel) async {
@@ -245,7 +339,9 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
 
     setState(() {
       _favoriteNewspapers.remove(url);
-      if (!_hiddenNewspapers.any((entry) => entry['id'] == id)) {
+      if (!_hiddenNewspapers.any((entry) =>
+          entry['id'] == id ||
+          (id.startsWith('server_') && entry['url'] == url))) {
         _hiddenNewspapers = [..._hiddenNewspapers, hiddenEntry];
       }
       if (isCustom) {
@@ -550,136 +646,161 @@ class _NewspaperListPageState extends State<NewspaperListPage> {
           ),
         ],
       ),
-      body: _isLoading
+      body: _isLoading && displayedChannels.isEmpty
           ? const LoadingWidget(loadingText: 'Loading Newspapers...')
-          : _errorMessage != null
-              ? Center(child: Text('Error: $_errorMessage'))
-              : ListView.builder(
-                  padding: const EdgeInsets.all(8.0),
-                  itemCount: displayedChannels.length,
-                  itemBuilder: (context, index) {
-                    final channel = displayedChannels[index];
-                    final isFavorite =
-                        _favoriteNewspapers.contains(channel['url']!);
-                    return Dismissible(
-                      key: ValueKey(_channelId(channel)),
-                      direction: DismissDirection.endToStart,
-                      background: Container(
-                        alignment: Alignment.centerRight,
-                        padding: const EdgeInsets.only(right: 20),
-                        color: AppColors.redError,
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.delete_outline, color: Colors.white),
-                            SizedBox(width: 8),
-                            Text(
-                              'Remove',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      confirmDismiss: (_) => showDeleteConfirmationDialog(
-                        context: context,
-                        title: 'Remove news source?',
-                        message:
-                            'This source will be removed from your local list.',
-                        paperTitle: channel['name']?.toString(),
-                        paperSubtitle: channel['url']?.toString(),
-                        confirmLabel: 'Remove',
-                        confirmIcon: Icons.delete_outline,
-                        confirmColor: AppColors.redError,
-                      ),
-                      onDismissed: (_) => _removeChannel(channel),
-                      child: Card(
-                        color: AppColors
-                            .white, // Explicitly set card background to white
-                        margin: const EdgeInsets.symmetric(
-                            vertical: 8, horizontal: 12),
-                        elevation: 4,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => NewspaperPage(
-                                  name: channel['name']!,
-                                  url: channel['url']!,
-                                ),
-                              ),
-                            );
-                          },
-                          splashColor: AppColors.deepPurple.withOpacity(0.1),
-                          highlightColor:
-                              AppColors.deepPurple.withOpacity(0.05),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                                vertical: 14, horizontal: 16),
-                            child: Row(
-                              children: [
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(8.0),
-                                  child: Image.network(
-                                    channel['favicon']!,
-                                    width: 32,
-                                    height: 32,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (context, error, stackTrace) {
-                                      return Icon(Icons.newspaper,
-                                          color: AppColors.redError);
-                                    },
-                                  ),
-                                ),
-                                const SizedBox(width: 16),
-                                Expanded(
-                                  child: Text(
-                                    channel['name']!,
-                                    style: const TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.darkGrey,
-                                    ),
-                                  ),
-                                ),
-                                IconButton(
-                                  icon: Icon(
-                                    isFavorite
-                                        ? Icons.favorite
-                                        : Icons.favorite_border,
-                                    color: isFavorite
-                                        ? AppColors.redError
-                                        : AppColors.lightGrey,
-                                  ),
-                                  onPressed: () async {
-                                    setState(() {
-                                      if (isFavorite) {
-                                        _favoriteNewspapers
-                                            .remove(channel['url']!);
-                                      } else {
-                                        _favoriteNewspapers
-                                            .add(channel['url']!);
-                                      }
-                                    });
-                                    await _saveFavorites();
-                                    await _saveWidgetNewspapers();
-                                  },
-                                ),
-                              ],
-                            ),
+          : RefreshIndicator(
+              onRefresh: _fetchNewsChannels,
+              child: ListView.builder(
+                padding: const EdgeInsets.all(8.0),
+                itemCount:
+                    displayedChannels.length + (_errorMessage != null ? 1 : 0),
+                itemBuilder: (context, index) {
+                  if (_errorMessage != null && index == 0) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
+                      child: Material(
+                        color: AppColors.redError.withOpacity(0.08),
+                        borderRadius: BorderRadius.circular(12),
+                        child: ListTile(
+                          leading: const Icon(Icons.error_outline,
+                              color: AppColors.redError),
+                          title: Text(
+                            _errorMessage!,
+                            style: const TextStyle(
+                                fontSize: 12, color: AppColors.darkGrey),
+                          ),
+                          trailing: TextButton(
+                            onPressed:
+                                _isRefreshing ? null : _fetchNewsChannels,
+                            child: const Text('Retry'),
                           ),
                         ),
                       ),
                     );
-                  },
-                ),
+                  }
+                  final channel = displayedChannels[
+                      index - (_errorMessage != null ? 1 : 0)];
+                  final isFavorite =
+                      _favoriteNewspapers.contains(channel['url']!);
+                  return Dismissible(
+                    key: ValueKey(_channelId(channel)),
+                    direction: DismissDirection.endToStart,
+                    background: Container(
+                      alignment: Alignment.centerRight,
+                      padding: const EdgeInsets.only(right: 20),
+                      color: AppColors.redError,
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.delete_outline, color: Colors.white),
+                          SizedBox(width: 8),
+                          Text(
+                            'Remove',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    confirmDismiss: (_) => showDeleteConfirmationDialog(
+                      context: context,
+                      title: 'Remove news source?',
+                      message:
+                          'This source will be removed from your local list.',
+                      paperTitle: channel['name']?.toString(),
+                      paperSubtitle: channel['url']?.toString(),
+                      confirmLabel: 'Remove',
+                      confirmIcon: Icons.delete_outline,
+                      confirmColor: AppColors.redError,
+                    ),
+                    onDismissed: (_) => _removeChannel(channel),
+                    child: Card(
+                      color: AppColors
+                          .white, // Explicitly set card background to white
+                      margin: const EdgeInsets.symmetric(
+                          vertical: 8, horizontal: 12),
+                      elevation: 4,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => NewspaperPage(
+                                name: channel['name']!,
+                                url: channel['url']!,
+                              ),
+                            ),
+                          );
+                        },
+                        splashColor: AppColors.deepPurple.withOpacity(0.1),
+                        highlightColor: AppColors.deepPurple.withOpacity(0.05),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              vertical: 14, horizontal: 16),
+                          child: Row(
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(8.0),
+                                child: Image.network(
+                                  channel['favicon']!,
+                                  width: 32,
+                                  height: 32,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (context, error, stackTrace) {
+                                    return Icon(Icons.newspaper,
+                                        color: AppColors.redError);
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Text(
+                                  channel['name']!,
+                                  style: const TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.darkGrey,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                icon: Icon(
+                                  isFavorite
+                                      ? Icons.favorite
+                                      : Icons.favorite_border,
+                                  color: isFavorite
+                                      ? AppColors.redError
+                                      : AppColors.lightGrey,
+                                ),
+                                onPressed: () async {
+                                  setState(() {
+                                    if (isFavorite) {
+                                      _favoriteNewspapers
+                                          .remove(channel['url']!);
+                                    } else {
+                                      _favoriteNewspapers.add(channel['url']!);
+                                    }
+                                  });
+                                  await _saveFavorites();
+                                  await _saveWidgetNewspapers();
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
     );
   }
 }

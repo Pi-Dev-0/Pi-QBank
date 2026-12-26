@@ -464,7 +464,7 @@ class _NewspaperPageState extends State<NewspaperPage>
 
     function scheduleSelection() {
       if (timer) clearTimeout(timer);
-      timer = setTimeout(sendSelection, 450);
+      timer = setTimeout(sendSelection, 600);
     }
 
     window.__piTranslateCurrentSelection = function() {
