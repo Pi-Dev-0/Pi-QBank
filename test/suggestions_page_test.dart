@@ -12,7 +12,8 @@ final _sampleBody = jsonEncode(<String, dynamic>{
     {
       'class': 'Class 5',
       'subject': 'English',
-      'suggestion': r'\(Seen Comprehension)\\Saikat Islam reads about tigers.\\\(Unseen Comprehension)\\A short story about a lion.',
+      'suggestion':
+          r'\(Seen Comprehension)\\Saikat Islam reads about tigers.\\\(Unseen Comprehension)\\A short story about a lion.',
     },
     {
       'class': 'Class 5',
@@ -119,11 +120,11 @@ class _FakeResponse implements HttpClientResponse {
     bool? cancelOnError,
   }) {
     return Stream<List<int>>.fromIterable([utf8.encode(body)]).listen(
-          onData,
-          onError: onError,
-          onDone: onDone,
-          cancelOnError: cancelOnError,
-        );
+      onData,
+      onError: onError,
+      onDone: onDone,
+      cancelOnError: cancelOnError,
+    );
   }
 
   @override
@@ -166,17 +167,23 @@ void main() {
   });
 
   Future<void> pumpPage(WidgetTester tester, {int statusCode = 200}) async {
-    HttpOverrides.global = _FakeHttpOverrides(_sampleBody, statusCode: statusCode);
+    HttpOverrides.global =
+        _FakeHttpOverrides(_sampleBody, statusCode: statusCode);
     await tester.pumpWidget(const MaterialApp(home: SuggestionsPage()));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump();
   }
 
-  testWidgets('renders hero, class groups and subject chips', (tester) async {
+  testWidgets('renders app bar selector, no hero or refresh, and class groups',
+      (tester) async {
     await pumpPage(tester);
 
-    expect(find.text('Suggestions for every class'), findsOneWidget);
+    expect(find.text('Suggestions for every class'), findsNothing);
+    expect(find.byType(RefreshIndicator), findsOneWidget);
+    expect(find.byType(PopupMenuButton<String>), findsOneWidget);
+    expect(find.byTooltip('Search suggestions'), findsOneWidget);
+    expect(find.byIcon(Icons.refresh_rounded), findsNothing);
     expect(find.text('Class 5'), findsWidgets);
     expect(find.text('SSC'), findsWidgets);
     expect(find.text('English'), findsOneWidget);
@@ -190,19 +197,47 @@ void main() {
     await tester.pump();
 
     expect(find.textContaining('Seen Comprehension'), findsWidgets);
-    expect(find.textContaining('Saikat Islam reads about tigers'), findsOneWidget);
+    expect(
+        find.textContaining('Saikat Islam reads about tigers'), findsOneWidget);
     expect(find.textContaining('Unseen Comprehension'), findsWidgets);
   });
 
-  testWidgets('class filter narrows the visible groups', (tester) async {
+  testWidgets('app bar class dropdown narrows the visible groups',
+      (tester) async {
     await pumpPage(tester);
 
-    final chip = find.widgetWithText(ChoiceChip, 'SSC');
-    await tester.ensureVisible(chip);
-    await tester.tap(chip);
-    await tester.pump();
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('SSC').last);
+    await tester.pumpAndSettle();
 
     expect(find.text('SSC'), findsWidgets);
+    expect(find.text('English'), findsNothing);
+
+    // Switching back to "All classes" restores every group.
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('All classes').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Class 5'), findsWidgets);
+    expect(find.text('English'), findsOneWidget);
+  });
+
+  testWidgets('app bar search filters suggestions', (tester) async {
+    await pumpPage(tester);
+
+    await tester.tap(find.byTooltip('Search suggestions'));
+    await tester.pump();
+    await tester.enterText(
+      find.byWidgetPredicate((widget) =>
+          widget is TextField &&
+          (widget.decoration?.hintText ?? '').contains('Search')),
+      'Math',
+    );
+    await tester.pump();
+
+    expect(find.text('Math'), findsWidgets);
     expect(find.text('English'), findsNothing);
   });
 

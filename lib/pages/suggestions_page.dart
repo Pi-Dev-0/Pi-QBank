@@ -10,7 +10,6 @@ import '../widgets/error_state_widget.dart';
 import '../widgets/loading_widget.dart';
 
 const _indigo = Color(0xFF4F46E5);
-const _violet = Color(0xFF7C3AED);
 const _ink = Color(0xFF0F172A);
 const _muted = Color(0xFF64748B);
 const _border = Color(0xFFE2E8F0);
@@ -65,8 +64,7 @@ List<SuggestionSection> parseSuggestionSections(String raw) {
   String cleanBody(String text) {
     return text
         .split(RegExp(r'\\{2,}|\n+'))
-        .map((line) =>
-            line.trim().replaceAll(RegExp(r'^\\+|\\+$'), '').trim())
+        .map((line) => line.trim().replaceAll(RegExp(r'^\\+|\\+$'), '').trim())
         .where((line) => line.isNotEmpty)
         .join('\n');
   }
@@ -123,15 +121,24 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
   final Set<String> _expandedClasses = {};
   String _query = '';
   String? _classFilter;
-  DateTime? _lastUpdated;
 
   bool _isLoading = true;
   String? _errorMessage;
+  bool _searchOpen = false;
+  final _searchController = TextEditingController();
+  final _searchFocusNode = FocusNode();
 
   @override
   void initState() {
     super.initState();
     _fetchSuggestions();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _searchFocusNode.dispose();
+    super.dispose();
   }
 
   Future<void> _fetchSuggestions() async {
@@ -168,7 +175,6 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
       if (!mounted) return;
       setState(() {
         _grouped = grouped;
-        _lastUpdated = DateTime.now();
         _isLoading = false;
         _errorMessage = null;
         _expandedClasses.clear();
@@ -183,9 +189,6 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
       });
     }
   }
-
-  int get _subjectCount =>
-      _grouped.values.fold<int>(0, (sum, items) => sum + items.length);
 
   List<MapEntry<String, List<SuggestionItem>>> get _visibleGroups {
     final query = _query.trim().toLowerCase();
@@ -216,7 +219,8 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
     return _classColors[hash.abs() % _classColors.length];
   }
 
-  void _snack(String message, {IconData icon = Icons.check_circle_rounded, Color? color}) {
+  void _snack(String message,
+      {IconData icon = Icons.check_circle_rounded, Color? color}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -237,7 +241,8 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
           ),
           backgroundColor: color ?? _ink,
           behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           margin: const EdgeInsets.all(16),
         ),
       );
@@ -328,7 +333,8 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
                                 '${section.title}\n${section.content}')
                             .join('\n\n');
                         Clipboard.setData(ClipboardData(text: text));
-                        _snack('Suggestion copied to clipboard', icon: Icons.copy_rounded);
+                        _snack('Suggestion copied to clipboard',
+                            icon: Icons.copy_rounded);
                       },
                     ),
                     IconButton(
@@ -468,15 +474,18 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
       backgroundColor: _canvas,
       appBar: CustomAppBar(
         title: 'Suggestions',
-        centerTitle: true,
+        centerTitle: !_searchOpen,
         showNotification: false,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh_rounded),
-            tooltip: 'Refresh suggestions',
-            onPressed: _fetchSuggestions,
-          ),
-        ],
+        titleWidget: _searchOpen ? _buildAppBarSearch() : _buildClassDropdown(),
+        actions: _searchOpen
+            ? const []
+            : [
+                IconButton(
+                  icon: const Icon(Icons.search_rounded),
+                  tooltip: 'Search suggestions',
+                  onPressed: () => setState(() => _searchOpen = true),
+                ),
+              ],
       ),
       body: _isLoading
           ? const LoadingWidget(loadingText: 'Loading Suggestions...')
@@ -487,13 +496,107 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
                 )
               : _grouped.isEmpty
                   ? _buildEmptyState()
-                  : Column(
-                      children: [
-                        _buildHero(),
-                        _buildSearch(),
-                        Expanded(child: _buildClassList()),
-                      ],
+                  : RefreshIndicator(
+                      color: _indigo,
+                      onRefresh: _fetchSuggestions,
+                      child: _buildClassList(),
                     ),
+    );
+  }
+
+  /// Centered class selector in the app bar with centered menu items.
+  /// Uses a non-null sentinel (`''`) for "All classes" because
+  /// [PopupMenuButton] does not reliably dispatch a `null` menu value.
+  Widget _buildClassDropdown() {
+    final label = _classFilter ?? 'All classes';
+    const labelStyle = TextStyle(
+      fontSize: 17,
+      fontWeight: FontWeight.w700,
+      color: _ink,
+    );
+    final values = <String>['', ..._grouped.keys];
+    return PopupMenuButton<String>(
+      tooltip: 'Select class',
+      color: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      padding: EdgeInsets.zero,
+      onSelected: _grouped.isEmpty
+          ? null
+          : (value) => setState(
+              () => _classFilter = value.isEmpty ? null : value,
+            ),
+      itemBuilder: (_) => [
+        for (final value in values)
+          PopupMenuItem<String>(
+            value: value,
+            child: SizedBox(
+              width: 180,
+              child: Center(
+                child: Text(
+                  value.isEmpty ? 'All classes' : value,
+                  textAlign: TextAlign.center,
+                  style: labelStyle.copyWith(fontSize: 15),
+                ),
+              ),
+            ),
+          ),
+      ],
+      child: SizedBox(
+        width: 180,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Center(child: Text(label, style: labelStyle)),
+            const Positioned(
+              right: 0,
+              child: IgnorePointer(
+                child: Icon(Icons.arrow_drop_down_rounded, size: 24),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAppBarSearch() {
+    void closeSearch() {
+      FocusScope.of(context).unfocus();
+      setState(() {
+        _searchController.clear();
+        _query = '';
+        _searchOpen = false;
+      });
+    }
+
+    return SizedBox(
+      height: 40,
+      child: TextField(
+        autofocus: true,
+        controller: _searchController,
+        focusNode: _searchFocusNode,
+        onChanged: (value) => setState(() => _query = value),
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
+          hintText: 'Search classes or subjects…',
+          hintStyle: const TextStyle(fontSize: 12.5, color: _muted),
+          prefixIcon:
+              const Icon(Icons.search_rounded, size: 18, color: _indigo),
+          suffixIcon: IconButton(
+            icon: const Icon(Icons.close_rounded, size: 18),
+            tooltip: 'Close search',
+            onPressed: closeSearch,
+          ),
+          filled: true,
+          fillColor: const Color(0xFFF1F5F9),
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide.none,
+          ),
+        ),
+      ),
     );
   }
 
@@ -535,153 +638,6 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
     );
   }
 
-  Widget _buildHero() {
-    final updated = _lastUpdated == null
-        ? 'Just now'
-        : 'Updated ${DateTime.now().difference(_lastUpdated!).inMinutes < 1 ? 'just now' : '${DateTime.now().difference(_lastUpdated!).inMinutes} min ago'}';
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [_indigo, _violet],
-        ),
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: _violet.withAlpha(55),
-            blurRadius: 12,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            right: -18,
-            top: -26,
-            child: Container(
-              width: 90,
-              height: 90,
-              decoration: const BoxDecoration(
-                  color: Colors.white24, shape: BoxShape.circle),
-            ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(7),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withAlpha(45),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(Icons.tips_and_updates_rounded,
-                        color: Colors.white, size: 18),
-                  ),
-                  const SizedBox(width: 10),
-                  const Text(
-                    'STUDY GUIDE',
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.5,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              const Text(
-                'Suggestions for every class',
-                style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Open a class, then tap a subject to see its topic outline.',
-                style: TextStyle(
-                    color: Colors.white70, fontSize: 11.5, height: 1.35),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                children: [
-                  _heroChip(Icons.school_outlined, '${_grouped.length} classes'),
-                  _heroChip(Icons.book_outlined, '$_subjectCount subjects'),
-                  _heroChip(Icons.schedule_outlined, updated),
-                ],
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _heroChip(IconData icon, String label) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: Colors.white.withAlpha(38),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white.withAlpha(50)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: Colors.white, size: 12),
-          const SizedBox(width: 5),
-          Text(label,
-              style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700)),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSearch() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-      child: TextField(
-        onChanged: (value) => setState(() => _query = value),
-        decoration: InputDecoration(
-          hintText: 'Search classes or subjects…',
-          prefixIcon: const Icon(Icons.search_rounded, size: 19, color: _indigo),
-          suffixIcon: _query.isEmpty
-              ? null
-              : IconButton(
-                  icon: const Icon(Icons.close_rounded, size: 18),
-                  onPressed: () => setState(() => _query = ''),
-                ),
-          filled: true,
-          fillColor: Colors.white,
-          contentPadding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: _border),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: _border),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: _indigo, width: 1.5),
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _buildClassList() {
     final groups = _visibleGroups;
     if (groups.isEmpty) {
@@ -713,69 +669,38 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
       );
     }
 
-    return RefreshIndicator(
-      color: _indigo,
-      onRefresh: _fetchSuggestions,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 20),
-        children: [
-          Row(
-            children: [
-              const Text('Classes',
-                  style: TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.w700, color: _muted)),
-              const Spacer(),
-              TextButton(
-                onPressed: () => _toggleAll(
-                    expand: _expandedClasses.length < groups.length),
-                child: Text(
-                  _expandedClasses.length < groups.length
-                      ? 'Expand all'
-                      : 'Collapse all',
-                  style: const TextStyle(fontSize: 11.5),
-                ),
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
+      children: [
+        Row(
+          children: [
+            const Text('Classes',
+                style: TextStyle(
+                    fontSize: 12, fontWeight: FontWeight.w700, color: _muted)),
+            const Spacer(),
+            TextButton(
+              onPressed: () =>
+                  _toggleAll(expand: _expandedClasses.length < groups.length),
+              child: Text(
+                _expandedClasses.length < groups.length
+                    ? 'Expand all'
+                    : 'Collapse all',
+                style: const TextStyle(fontSize: 11.5),
               ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          SizedBox(
-            height: 34,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: _grouped.length + 1,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (_, index) {
-                final value = index == 0 ? null : _grouped.keys.elementAt(index - 1);
-                final selected = _classFilter == value;
-                return ChoiceChip(
-                  label: Text(value ?? 'All classes',
-                      style: TextStyle(
-                          fontSize: 11,
-                          color: selected ? Colors.white : _muted)),
-                  selected: selected,
-                  backgroundColor: Colors.white,
-                  selectedColor: _indigo,
-                  side: BorderSide(color: _border),
-                  showCheckmark: false,
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  onSelected: (_) => setState(() => _classFilter = value),
-                );
-              },
             ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        for (final entry in groups)
+          _ClassCard(
+            className: entry.key,
+            subjects: entry.value,
+            color: _colorForClass(entry.key),
+            expanded: _expandedClasses.contains(entry.key),
+            onToggle: () => _toggleClass(entry.key),
+            onSubjectTap: _showSuggestionSheet,
           ),
-          const SizedBox(height: 12),
-          for (final entry in groups)
-            _ClassCard(
-              className: entry.key,
-              subjects: entry.value,
-              color: _colorForClass(entry.key),
-              expanded: _expandedClasses.contains(entry.key),
-              onToggle: () => _toggleClass(entry.key),
-              onSubjectTap: _showSuggestionSheet,
-            ),
-        ],
-      ),
+      ],
     );
   }
 }
@@ -884,8 +809,7 @@ class _ClassCard extends StatelessWidget {
                               decoration: BoxDecoration(
                                 color: color.withAlpha(16),
                                 borderRadius: BorderRadius.circular(10),
-                                border:
-                                    Border.all(color: color.withAlpha(70)),
+                                border: Border.all(color: color.withAlpha(70)),
                               ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
@@ -894,8 +818,8 @@ class _ClassCard extends StatelessWidget {
                                       size: 15, color: color),
                                   const SizedBox(width: 7),
                                   ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                        maxWidth: 190),
+                                    constraints:
+                                        const BoxConstraints(maxWidth: 190),
                                     child: Text(
                                       subject.subject,
                                       maxLines: 1,

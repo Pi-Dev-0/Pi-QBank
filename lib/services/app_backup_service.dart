@@ -36,8 +36,12 @@ class AppBackupService {
   }
 
   /// Serialises all current preferences to a human-readable backup string.
-  static Future<String> createBackup({DateTime? now}) async {
-    final entries = await readEntries();
+  static Future<String> createBackup({DateTime? now}) async =>
+      encodeBackup(await readEntries(), now: now);
+
+  /// Encodes already-read [entries] into the versioned backup JSON envelope.
+  static String encodeBackup(Map<String, Map<String, dynamic>> entries,
+      {DateTime? now}) {
     final data = <String, dynamic>{
       'format': format,
       'version': version,

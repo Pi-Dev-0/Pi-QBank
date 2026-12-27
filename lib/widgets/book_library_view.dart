@@ -357,6 +357,8 @@ class _BookLibraryViewState extends State<BookLibraryView> {
   /// Class selector shown in the app bar in place of the old chip row.
   /// Both the selected class name and every menu item are centred; the
   /// chevron sits to the right without pushing the label off centre.
+  /// Uses a non-null sentinel (`''`) for "All classes" because
+  /// [PopupMenuButton] does not reliably dispatch a `null` menu value.
   Widget _buildClassDropdown() {
     final label = _selectedClass ?? 'All classes';
     const labelStyle = TextStyle(
@@ -364,22 +366,27 @@ class _BookLibraryViewState extends State<BookLibraryView> {
       fontWeight: FontWeight.w700,
       color: _ink,
     );
-    final values = <String?>[null, ..._grouped.keys];
-    return PopupMenuButton<String?>(
+    final values = <String>['', ..._grouped.keys];
+    return PopupMenuButton<String>(
       tooltip: 'Select class',
       color: Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       padding: EdgeInsets.zero,
-      onSelected: _grouped.isEmpty ? null : _selectClass,
+      onSelected: _grouped.isEmpty
+          ? null
+          : (value) => _selectClass(value.isEmpty ? null : value),
       itemBuilder: (_) => [
         for (final value in values)
-          PopupMenuItem<String?>(
+          PopupMenuItem<String>(
             value: value,
-            child: Center(
-              child: Text(
-                value ?? 'All classes',
-                textAlign: TextAlign.center,
-                style: labelStyle.copyWith(fontSize: 15),
+            child: SizedBox(
+              width: 180,
+              child: Center(
+                child: Text(
+                  value.isEmpty ? 'All classes' : value,
+                  textAlign: TextAlign.center,
+                  style: labelStyle.copyWith(fontSize: 15),
+                ),
               ),
             ),
           ),

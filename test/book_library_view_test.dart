@@ -182,7 +182,7 @@ void main() {
       (tester) async {
     await pumpPage(tester, const GuideBookPage());
 
-    expect(find.byType(PopupMenuButton<String?>), findsOneWidget);
+    expect(find.byType(PopupMenuButton<String>), findsOneWidget);
     expect(find.text('Bangla'), findsOneWidget);
     expect(find.text('English'), findsOneWidget);
     expect(find.byIcon(Icons.refresh_rounded), findsNothing);
@@ -193,7 +193,7 @@ void main() {
       (tester) async {
     await pumpPage(tester, const GuideBookPage());
 
-    await tester.tap(find.byType(PopupMenuButton<String?>));
+    await tester.tap(find.byType(PopupMenuButton<String>));
     await tester.pumpAndSettle();
     await tester.tap(find.text('SSC').last);
     await tester.pumpAndSettle();
@@ -201,6 +201,12 @@ void main() {
     expect(find.text('Math'), findsOneWidget);
     expect(find.text('Bangla'), findsNothing);
     expect(find.text('English'), findsNothing);
+
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('All classes').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Bangla'), findsOneWidget);
   });
 
   testWidgets('search filters the subject list', (tester) async {

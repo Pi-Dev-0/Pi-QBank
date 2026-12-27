@@ -30,6 +30,25 @@ void main() {
     expect(find.text('Share'), findsOneWidget);
     expect(find.text('Import backup'), findsOneWidget);
     expect(find.text('Choose backup file'), findsOneWidget);
+    expect(find.text('No backup exported yet on this device'), findsOneWidget);
+    expect(find.byType(RefreshIndicator), findsOneWidget);
+  });
+
+  testWidgets('shows the last backup time when one was exported',
+      (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'favoriteNewspapers': <String>['https://a.example.com/'],
+      'last_universal_backup_at': '2026-12-26T10:30:00.000',
+    });
+
+    await tester.pumpWidget(const MaterialApp(home: BackupRestorePage()));
+    for (var i = 0;
+        i < 20 && find.textContaining('Last exported').evaluate().isEmpty;
+        i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(find.textContaining('Last exported 26 Dec 2026'), findsOneWidget);
   });
 
   testWidgets('tools page exposes the Backup & Restore tile', (tester) async {
