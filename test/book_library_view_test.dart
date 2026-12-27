@@ -118,11 +118,11 @@ class _FakeResponse implements HttpClientResponse {
     bool? cancelOnError,
   }) {
     return Stream<List<int>>.fromIterable([utf8.encode(body)]).listen(
-          onData,
-          onError: onError,
-          onDone: onDone,
-          cancelOnError: cancelOnError,
-        );
+      onData,
+      onError: onError,
+      onDone: onDone,
+      cancelOnError: cancelOnError,
+    );
   }
 
   @override
@@ -162,8 +162,8 @@ void main() {
     String? body,
     int statusCode = 200,
   }) async {
-    HttpOverrides.global = _FakeOverrides(body ?? jsonEncode(_plainRows),
-        statusCode: statusCode);
+    HttpOverrides.global =
+        _FakeOverrides(body ?? jsonEncode(_plainRows), statusCode: statusCode);
     await tester.pumpWidget(MaterialApp(home: page));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -177,13 +177,30 @@ void main() {
     );
   });
 
-  testWidgets('guide page shows hero, class chips and subject cards',
+  testWidgets(
+      'guide page shows the class dropdown, no refresh or sort, and cards',
       (tester) async {
     await pumpPage(tester, const GuideBookPage());
 
-    expect(find.text('Class1'), findsWidgets);
+    expect(find.byType(PopupMenuButton<String?>), findsOneWidget);
     expect(find.text('Bangla'), findsOneWidget);
     expect(find.text('English'), findsOneWidget);
+    expect(find.byIcon(Icons.refresh_rounded), findsNothing);
+    expect(find.byIcon(Icons.sort_by_alpha_rounded), findsNothing);
+  });
+
+  testWidgets('app bar class dropdown filters the subject list',
+      (tester) async {
+    await pumpPage(tester, const GuideBookPage());
+
+    await tester.tap(find.byType(PopupMenuButton<String?>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('SSC').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Math'), findsOneWidget);
+    expect(find.text('Bangla'), findsNothing);
+    expect(find.text('English'), findsNothing);
   });
 
   testWidgets('search filters the subject list', (tester) async {

@@ -54,6 +54,7 @@ class QuestionPaperCard extends StatefulWidget {
 class _QuestionPaperCardState extends State<QuestionPaperCard> {
   bool _isDownloading = false;
   double _downloadProgress = 0;
+  DownloadCancelToken? _cancelToken;
   bool _isFileDownloaded = false;
   String? _downloadedFilePath;
   bool _isBookmarked = false;
@@ -265,9 +266,11 @@ class _QuestionPaperCardState extends State<QuestionPaperCard> {
   }
 
   Future<void> _startDownload(ScaffoldMessengerState messenger) async {
+    final token = DownloadCancelToken();
     setState(() {
       _isDownloading = true;
       _downloadProgress = 0;
+      _cancelToken = token;
     });
 
     try {
@@ -295,14 +298,17 @@ class _QuestionPaperCardState extends State<QuestionPaperCard> {
       final downloadedFilePath = await DownloadService.downloadPDF(
         url: widget.downloadUrl,
         fileName: fileName,
+        cancelToken: token,
         onProgress: (progress) {
-          if (mounted) {
+          if (mounted && !token.isCancelled) {
             setState(() {
               _downloadProgress = progress;
             });
           }
         },
       );
+
+      if (token.isCancelled) return;
 
       if (downloadedFilePath != null && mounted) {
         final downloadedFile = File(downloadedFilePath);
@@ -341,6 +347,8 @@ class _QuestionPaperCardState extends State<QuestionPaperCard> {
           ),
         );
       }
+    } on DownloadCancelledException {
+      // The user cancelled; the service removes the partial temp file.
     } catch (e) {
       if (!mounted) return;
       messenger.showSnackBar(
@@ -351,8 +359,39 @@ class _QuestionPaperCardState extends State<QuestionPaperCard> {
       );
     } finally {
       if (mounted) {
-        setState(() => _isDownloading = false);
+        setState(() {
+          _isDownloading = false;
+          _downloadProgress = 0;
+          _cancelToken = null;
+        });
       }
+    }
+  }
+
+  void _cancelDownload() {
+    _cancelToken?.cancel();
+    if (!mounted) return;
+    setState(() {
+      _isDownloading = false;
+      _downloadProgress = 0;
+      _cancelToken = null;
+    });
+    // Remove the empty destination folder created for this attempt.
+    _cleanupPartialFolder();
+  }
+
+  Future<void> _cleanupPartialFolder() async {
+    try {
+      final baseDir = await _storageDir;
+      final paperDir = Directory('$baseDir/${_getUniqueFolder()}');
+      if (await paperDir.exists()) {
+        final entries = await paperDir.list().toList();
+        if (entries.isEmpty) {
+          await paperDir.delete(recursive: true);
+        }
+      }
+    } catch (_) {
+      // Ignore cleanup failures.
     }
   }
 
@@ -746,14 +785,16 @@ class _QuestionPaperCardState extends State<QuestionPaperCard> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: _buildActionButton(
-                      label: _isFileDownloaded
-                          ? 'View Offline'
-                          : (_isDownloading ? 'Downloading...' : 'Download'),
-                      icon: _isFileDownloaded
-                          ? Icons.visibility_rounded
-                          : Icons.file_download_rounded,
+                      label: _isDownloading
+                          ? 'Cancel'
+                          : (_isFileDownloaded ? 'View Offline' : 'Download'),
+                      icon: _isDownloading
+                          ? Icons.close_rounded
+                          : (_isFileDownloaded
+                              ? Icons.visibility_rounded
+                              : Icons.file_download_rounded),
                       onPressed: _isDownloading
-                          ? null
+                          ? _cancelDownload
                           : () {
                               if (_isFileDownloaded &&
                                   _downloadedFilePath != null) {
@@ -762,11 +803,16 @@ class _QuestionPaperCardState extends State<QuestionPaperCard> {
                                 _downloadFile(context);
                               }
                             },
-                      color: _isFileDownloaded
-                          ? Colors.green[50]!
-                          : accentColor.withOpacity(0.12),
-                      textColor:
-                          _isFileDownloaded ? Colors.green[700]! : accentColor,
+                      color: _isDownloading
+                          ? Colors.red[50]!
+                          : (_isFileDownloaded
+                              ? Colors.green[50]!
+                              : accentColor.withOpacity(0.12)),
+                      textColor: _isDownloading
+                          ? Colors.red[700]!
+                          : (_isFileDownloaded
+                              ? Colors.green[700]!
+                              : accentColor),
                       isPrimary: true,
                     ),
                   ),

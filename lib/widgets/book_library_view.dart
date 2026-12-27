@@ -71,14 +71,12 @@ class _BookLibraryViewState extends State<BookLibraryView> {
   static const _indigo = Color(0xFF4F46E5);
   static const _ink = Color(0xFF0F172A);
   static const _muted = Color(0xFF64748B);
-  static const _border = Color(0xFFE2E8F0);
   static const _canvas = Color(0xFFF5F7FB);
 
   Map<String, List<BookEntry>> _grouped = {};
   String? _selectedClass;
   String _query = '';
   bool _availableOnly = false;
-  bool _sortAscending = false;
   bool _isLoading = true;
   String? _errorMessage;
   bool _searchOpen = false;
@@ -191,9 +189,6 @@ class _BookLibraryViewState extends State<BookLibraryView> {
         items.add(item);
       }
     }
-    if (_sortAscending) {
-      items.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
-    }
     return items;
   }
 
@@ -215,7 +210,7 @@ class _BookLibraryViewState extends State<BookLibraryView> {
         centerTitle: !_searchOpen,
         showNotification: false,
         leading: _buildBackButton(),
-        titleWidget: _searchOpen ? _buildAppBarSearch() : null,
+        titleWidget: _searchOpen ? _buildAppBarSearch() : _buildClassDropdown(),
         actions: _buildAppBarActions(),
       ),
       body: _isLoading
@@ -227,12 +222,7 @@ class _BookLibraryViewState extends State<BookLibraryView> {
                 )
               : _grouped.isEmpty
                   ? _buildNoDataState()
-                  : Column(
-                      children: [
-                        _buildClassChips(),
-                        Expanded(child: _buildList()),
-                      ],
-                    ),
+                  : _buildList(),
     );
   }
 
@@ -249,8 +239,8 @@ class _BookLibraryViewState extends State<BookLibraryView> {
                 color: _indigo.withAlpha(22),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.menu_book_rounded,
-                  size: 38, color: _indigo),
+              child:
+                  const Icon(Icons.menu_book_rounded, size: 38, color: _indigo),
             ),
             const SizedBox(height: 14),
             const Text('Nothing published yet',
@@ -287,12 +277,7 @@ class _BookLibraryViewState extends State<BookLibraryView> {
   }
 
   List<Widget> _buildAppBarActions() {
-    final refresh = IconButton(
-      icon: const Icon(Icons.refresh_rounded),
-      tooltip: 'Refresh',
-      onPressed: _fetch,
-    );
-    if (_searchOpen) return [refresh];
+    if (_searchOpen) return const [];
 
     return [
       IconButton(
@@ -301,18 +286,11 @@ class _BookLibraryViewState extends State<BookLibraryView> {
         onPressed: () => setState(() => _searchOpen = true),
       ),
       _filterIconButton(
-        icon: Icons.sort_by_alpha_rounded,
-        tooltip: _sortAscending ? 'Sorted A–Z' : 'Sort A–Z',
-        active: _sortAscending,
-        onTap: () => setState(() => _sortAscending = !_sortAscending),
-      ),
-      _filterIconButton(
         icon: Icons.cloud_download_outlined,
         tooltip: _availableOnly ? 'Show all' : 'Available only',
         active: _availableOnly,
         onTap: () => setState(() => _availableOnly = !_availableOnly),
       ),
-      refresh,
     ];
   }
 
@@ -356,8 +334,8 @@ class _BookLibraryViewState extends State<BookLibraryView> {
         decoration: InputDecoration(
           hintText: 'Search ${widget.title.toLowerCase()}…',
           hintStyle: const TextStyle(fontSize: 12.5, color: _muted),
-          prefixIcon: const Icon(Icons.search_rounded,
-              size: 18, color: _indigo),
+          prefixIcon:
+              const Icon(Icons.search_rounded, size: 18, color: _indigo),
           suffixIcon: IconButton(
             icon: const Icon(Icons.close_rounded, size: 18),
             tooltip: 'Close search',
@@ -376,32 +354,50 @@ class _BookLibraryViewState extends State<BookLibraryView> {
     );
   }
 
-  Widget _buildClassChips() {
-    return SizedBox(
-      height: 40,
-      child: ListView.separated(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-        scrollDirection: Axis.horizontal,
-        itemCount: _grouped.length + 1,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
-        itemBuilder: (_, index) {
-          final value = index == 0 ? null : _grouped.keys.elementAt(index - 1);
-          final selected = _selectedClass == value;
-          return ChoiceChip(
-            label: Text(value ?? 'All classes',
-                style: TextStyle(
-                    fontSize: 11.5,
-                    color: selected ? Colors.white : _muted)),
-            selected: selected,
-            backgroundColor: Colors.white,
-            selectedColor: _indigo,
-            side: BorderSide(color: _border),
-            showCheckmark: false,
-            visualDensity: VisualDensity.compact,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-            onSelected: (_) => _selectClass(value),
-          );
-        },
+  /// Class selector shown in the app bar in place of the old chip row.
+  /// Both the selected class name and every menu item are centred; the
+  /// chevron sits to the right without pushing the label off centre.
+  Widget _buildClassDropdown() {
+    final label = _selectedClass ?? 'All classes';
+    const labelStyle = TextStyle(
+      fontSize: 17,
+      fontWeight: FontWeight.w700,
+      color: _ink,
+    );
+    final values = <String?>[null, ..._grouped.keys];
+    return PopupMenuButton<String?>(
+      tooltip: 'Select class',
+      color: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      padding: EdgeInsets.zero,
+      onSelected: _grouped.isEmpty ? null : _selectClass,
+      itemBuilder: (_) => [
+        for (final value in values)
+          PopupMenuItem<String?>(
+            value: value,
+            child: Center(
+              child: Text(
+                value ?? 'All classes',
+                textAlign: TextAlign.center,
+                style: labelStyle.copyWith(fontSize: 15),
+              ),
+            ),
+          ),
+      ],
+      child: SizedBox(
+        width: 180,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Center(child: Text(label, style: labelStyle)),
+            const Positioned(
+              right: 0,
+              child: IgnorePointer(
+                child: Icon(Icons.arrow_drop_down_rounded, size: 24),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -443,7 +439,8 @@ class _BookLibraryViewState extends State<BookLibraryView> {
           return Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: QuestionPaperCard(
-              key: ValueKey('${widget.category}_${item.className}_${item.title}'),
+              key: ValueKey(
+                  '${widget.category}_${item.className}_${item.title}'),
               title: item.title,
               subtitle: item.className,
               year: '',
